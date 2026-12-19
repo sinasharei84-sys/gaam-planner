@@ -1,0 +1,410 @@
+// Bilingual strings (fa / en). Every visible label AND every aria-label goes through t().
+import { calParts, parseKey } from './dates.js';
+
+const en = {
+  appName: 'Gaam',
+  tagline: 'One step at a time, every day.',
+  // nav
+  navToday: 'Today', navCalendar: 'Calendar', navHabits: 'Habits', navFocus: 'Focus', navStats: 'Stats',
+  mainNav: 'Main navigation',
+  settings: 'Settings', close: 'Close', back: 'Back', save: 'Save', cancel: 'Cancel', delete: 'Delete', done: 'Done',
+  edit: 'Edit', add: 'Add', next: 'Next', finish: 'Finish', skip: 'Skip', undo: 'Undo', ok: 'OK', yes: 'Yes', no: 'No',
+  more: 'More', confirm: 'Confirm', apply: 'Apply',
+  // greetings
+  gMorning: 'Good morning', gAfternoon: 'Good afternoon', gEvening: 'Good evening', gNight: 'Still up',
+  // today
+  prevDay: 'Previous day', nextDay: 'Next day', goToday: 'Today', weekStrip: 'Choose a day',
+  dailyXp: 'Daily XP', xp: 'XP', tasksDone: 'Tasks', focusMin: 'Focus', streak: 'Streak', days: 'days',
+  minShort: 'm', hourShort: 'h',
+  top3: 'Top 3', top3Hint: 'The three things that would make this day a win.',
+  tasks: 'Tasks', completed: 'Completed', habitsToday: 'Habits today',
+  emptyDay: 'A blank page. Write down the first small step.',
+  emptyTop3: 'Mark up to 3 tasks with ★ to focus on what matters.',
+  futureLocked: 'This day hasn\'t come yet — you can plan, but not check off.',
+  pastDay: 'You are viewing a past day.',
+  planTomorrow: 'Plan tomorrow', planToday: 'Plan the day',
+  sortManual: 'Manual order', sortAuto: 'Smart order', sortToggle: 'Change sort mode',
+  dragHandle: 'Drag to reorder: {t}', moveUp: 'Move up', moveDown: 'Move down',
+  completeTask: 'Mark done: {t}', uncompleteTask: 'Mark not done: {t}', cannotFuture: 'You can\'t complete future tasks.',
+  openTask: 'Edit task: {t}',
+  overcommit: 'You planned {p} of work. Your recent completion rate is {r}% — consider trimming or moving a few.',
+  overcommitNew: 'You planned {p} of work. That\'s a lot — be kind to future you.',
+  msgStart: 'Every big day starts with one small check.',
+  msgGoing: 'Nice momentum. Keep the chain going.',
+  msgClose: 'Only {n} XP to your daily goal!',
+  msgGoal: 'Daily goal reached 🎉 Everything now is a bonus.',
+  msgCap: 'Daily cap reached. Rest is part of the plan.',
+  msgTop3Done: 'All Top 3 done. That\'s a winning day.',
+  // quick add
+  quickAdd: 'Add a task', quickAddPh: 'Add a task…',
+  quickAddHelp: 'Quick add syntax', addTask: 'Add task',
+  qaHelpTitle: 'Write faster',
+  qaHelp: [
+    ['!1  !2  !3', 'Priority high / medium / low — at the start, or after a space'],
+    ['@18:30', 'Reminder time'],
+    ['~45m  ~1.5h', 'Estimated duration'],
+    ['*', 'Add to Top 3'],
+    ['tomorrow  today', 'Date (also فردا / امروز)'],
+    ['every day', 'Repeat daily (also هر روز)'],
+  ],
+  willSaveAs: 'Will be saved as',
+  // priorities
+  prio: 'Priority', p0: 'None', p1: 'High', p2: 'Medium', p3: 'Low',
+  // editor
+  newTask: 'New task', editTask: 'Edit task', title: 'Title', notes: 'Notes', date: 'Date', estimate: 'Estimate',
+  reminder: 'Reminder', noReminder: 'No reminder', repeat: 'Repeat', checklist: 'Checklist', addStep: 'Add a step',
+  removeStep: 'Remove step', stepDone: 'Step done: {t}',
+  isTop3: 'Top 3', isTop3Long: 'One of today\'s 3 most important', top3Full: 'Top 3 is full — unmark one first.',
+  moveTo: 'Move to…', copyTo: 'Copy to…', startFocus: 'Start focus', tracked: 'Tracked {a} of {e} estimated',
+  trackedOnly: 'Tracked {a}', moved: 'Moved to {d}', copied: 'Copied to {d}', deleted: 'Deleted', saved: 'Saved',
+  titleRequired: 'Give it a name first.', custom: 'Custom', minutes: 'minutes',
+  rNone: 'Never', rDaily: 'Every day', rWeekdays: 'On days', rWeekly: 'Every week', rMonthly: 'Every month',
+  everyN: 'Every', repeatEnds: 'Ends', noEnd: 'Never',
+  seriesQ: 'This is a repeating task', seriesQDel: 'Delete repeating task',
+  onlyThis: 'Only this one', thisAndFuture: 'This and all upcoming', wholeSeries: 'All upcoming in the series',
+  pickDate: 'Pick a date', tomorrow: 'Tomorrow', today: 'Today', nextWeek: 'Next week', in2: 'In 2 days',
+  // plan ritual
+  ritualTitle: 'Evening planning', ritualStep: 'Step {a} of {b}',
+  r1Title: 'Close today kindly', r1Sub: '{d} done. Choose what moves to tomorrow — the rest is let go.',
+  r1Win: 'One win from today (even a small one)', r1WinPh: 'I finally…', nothingLeft: 'Nothing left open. Beautiful.',
+  r2Title: 'Write tomorrow down', r2Sub: 'Empty your head. Big or small, put it here.',
+  r3Title: 'Pick your Top 3', r3Sub: 'If only these three happen, tomorrow is a win.',
+  r4Title: 'Set an intention', r4Sub: 'People who decide when and where they start are far more likely to follow through.',
+  intentionPh: 'Tomorrow I\'ll be proud if…', startAt: 'I\'ll start my first task at',
+  ritualDone: 'Tomorrow is ready. Rest well — you\'ve earned it.',
+  intention: 'Intention',
+  // calendar
+  prevMonth: 'Previous month', nextMonth: 'Next month', routines: 'Routines', addRoutine: 'New routine',
+  noRoutines: 'No routines yet. Repeat anything — workouts, reading, planning — and it appears automatically.',
+  dayCell: '{d}: {n} tasks, {c} done',
+  // habits
+  habits: 'Habits', newHabit: 'New habit', editHabit: 'Edit habit', habitName: 'Name',
+  habitType: 'Type', hCheck: 'Yes / No', hCount: 'Count', target: 'Daily target', unit: 'Unit', unitPh: 'glasses',
+  cue: 'Cue (habit stacking)', cuePh: 'After I pour my morning tea…', habitDays: 'Days', color: 'Color',
+  archive: 'Archive', unarchive: 'Restore', noHabits: 'Small habits compound. Start with one you can do in two minutes.',
+  plusOne: '+1 {t}', minusOne: '−1 {t}', toggleHabit: 'Toggle {t} for {d}', habitStreak: '{n}-day streak',
+  notScheduled: 'Rest day', archived: 'Archived',
+  // focus
+  focus: 'Focus', focusTask: 'Focusing on', noTask: 'No task (free focus)', chooseTask: 'Choose a task',
+  start: 'Start', pause: 'Pause', resume: 'Resume', stop: 'Stop & save', reset: 'Discard', breakTime: 'Break',
+  focusDone: 'Focus session complete! +{x} XP', breakDone: 'Break is over. Ready for another round?',
+  todayFocus: 'Today\'s focus', sessions: 'Sessions', focusRing: 'Focus timer: {t} remaining',
+  minFocus: 'Sessions under 1 minute are not saved.', focusing: 'Focusing',
+  // stats
+  stats: 'Stats', last7: '7 days', last30: '30 days', last90: '90 days', last365: 'Year',
+  totalXp: 'Total XP', completion: 'Completion', focusHours: 'Focus', bestStreak: 'Best streak',
+  xpPerDay: 'XP per day', focusPerDay: 'Focus minutes per day', estVsActual: 'Estimated vs actual',
+  estimated: 'Estimated', actual: 'Actual', habitConsistency: 'Habit consistency', byWeekday: 'Best days of the week',
+  noData: 'Not enough data yet — check back after a few days.', level: 'Level {n}', toNext: '{n} XP to level {l}',
+  accuracyUnder: 'Your tasks take {p}% longer than you estimate. Pad your plans a little.',
+  accuracyOver: 'You finish {p}% faster than you estimate. Nice!',
+  accuracyGood: 'Your estimates are spot on.',
+  chartHint: 'Tap a bar for details',
+  barTip: '{d}: {v}',
+  // sync
+  sync: 'Sync', syncLocal: 'This device only', syncOk: 'Synced', syncing: 'Syncing…', syncOffline: 'Offline — changes are kept and will upload later',
+  syncError: 'Sync error', syncPending: '{n} changes waiting to upload', syncStatus: 'Sync status: {s}',
+  syncSetup: 'Set up sync', syncIntro: 'Sync uses your own free Firebase project. Each task is stored as its own document, so editing on two devices at once never erases anything, and changes appear live.',
+  fbConfig: 'Firebase config (paste the object from the console)', email: 'Email', password: 'Password',
+  signIn: 'Sign in', signUp: 'Create account', signOut: 'Sign out', signedInAs: 'Signed in as {e}',
+  syncNow: 'Sync now', lastSync: 'Last sync: {t}', never: 'never', syncGuide: 'How to set up (5 minutes)',
+  syncSteps: [
+    'Open console.firebase.google.com → Add project (free Spark plan).',
+    'Build → Authentication → Get started → enable Email/Password.',
+    'Build → Firestore Database → Create database (production mode).',
+    'Firestore → Rules → paste the rules below → Publish.',
+    'Project settings → Your apps → Web (</>) → copy the firebaseConfig object and paste it here.',
+    'Sign up with the same email on every device.'],
+  badConfig: 'That config doesn\'t look right. It must include apiKey and projectId.',
+  copyRules: 'Copy rules', copiedOk: 'Copied',
+  // data
+  data: 'Data & backup', backupDl: 'Download backup', restore: 'Restore from file', restoreTitle: 'Restore backup',
+  restoreSummary: 'Backup from {d}: {t} tasks, {h} habits, {r} routines, {f} focus sessions ({a} → {b}).',
+  replaceAll: 'Replace everything', mergeIn: 'Merge (keep newest of each)', replaceWarn: 'Replace deletes everything currently in the app and puts the backup in its place.',
+  restoredOk: 'Restored {n} records.', badBackup: 'This file is not a Gaam backup.',
+  storage: 'Storage', storageUse: '{u} used · {p}', persisted: 'protected from automatic cleanup', notPersisted: 'browser may clear it under storage pressure',
+  saveFailed: 'Could not save! Your last change may be lost. Free some space or download a backup now.',
+  dbFailed: 'Local database is unavailable (private mode?). Nothing will be saved.',
+  wipe: 'Erase all data on this device', wipeConfirm: 'Type DELETE to erase everything on this device.',
+  // reminders
+  reminders: 'Reminders', notifOn: 'Enable notifications', notifStatus: 'Notifications: {s}',
+  nGranted: 'allowed', nDenied: 'blocked', nDefault: 'not asked yet', nUnsupported: 'not supported here',
+  notifNote: 'Honest note: a web app can show reminders only while it is open or recently used. For guaranteed alerts, export to your phone\'s calendar (.ics) — each reminder gets a real alarm there.',
+  icsExport: 'Export reminders to calendar (.ics)', icsDays: 'Next 60 days of tasks + all routines & habits as repeating events.',
+  testNotif: 'Test reminder', reminderNow: 'Reminder', reminderBody: 'It\'s time: {t}',
+  icsDone: 'Calendar file ready — open it to add the alarms to your calendar.',
+  // settings
+  profile: 'Profile', yourName: 'Your name', language: 'Language', calendar: 'Calendar', calAuto: 'Auto', calJalali: 'Solar Hijri (Jalali)', calGreg: 'Gregorian',
+  digits: 'Persian digits', appearance: 'Appearance', mode: 'Mode', mSystem: 'System', mLight: 'Light', mDark: 'Dark', mBlack: 'Black',
+  palette: 'Theme', fontSize: 'Text size', fsS: 'Small', fsM: 'Medium', fsL: 'Large', haptics: 'Vibration feedback', sounds: 'Sounds',
+  dayRules: 'Your day', dayStart: 'Day starts at', dayStartHint: 'Work after midnight counts toward the previous day until this hour.',
+  weekStart: 'Week starts on', dailyGoal: 'Daily XP goal', defaultSort: 'Task order',
+  scoring: 'How points work',
+  scoringText: [
+    'Points reward real work, not the number of checkmarks.',
+    'Task points = priority weight × minutes (tracked focus time if any, else your estimate; max 2h).',
+    'Splitting a task into tiny pieces earns the same total — no gain from gaming.',
+    'Top 3 tasks earn +30%. Focus sessions earn 1 point per minute.',
+    'Daily cap: {c} XP. You can\'t check off future days.',
+    'Streak: days you hit your goal or finish a Top 3 task. Missing one day is OK — the streak only breaks if you miss twice in a row.'],
+  about: 'About', install: 'Install on your phone',
+  installSteps: 'Android (Chrome): menu ⋮ → Install app. iPhone (Safari): Share → Add to Home Screen.',
+  installBtn: 'Install app', version: 'Version {v}',
+  // onboarding
+  welcome: 'Welcome to Gaam', welcomeSub: 'A calm planner that helps you do more — and feel good doing it.',
+  obName: 'What should we call you?', obDay: 'When does your day really start?', obGoal: 'Daily goal',
+  obGoalHint: 'Start modest. You can raise it later — winning early builds momentum.',
+  letsGo: 'Let\'s plan tomorrow', startNow: 'Start',
+  // weekdays
+  wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  wdLong: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  levelUp: 'Level up! You\'re now level {n}.',
+  updateReady: 'A new version is ready.', reload: 'Reload',
+  offlineReady: 'Ready to work offline.',
+  nTasks: '{n} tasks',
+  storageFull: 'storage full',
+  eRules: 'Permission denied — check Firestore rules (see setup guide).', eUnavail: 'Server unreachable — will retry.',
+  eWrongPw: 'Wrong email or password.', eNoUser: 'No account with this email — create one first.', eExists: 'This email already has an account — sign in instead.',
+  eWeakPw: 'Password must be at least 6 characters.', eNetwork: 'Network error — are you online?', eApiKey: 'The API key is not valid — paste the config again from Firebase.',
+  eBadEmail: 'That email address looks wrong.', eNotConfigured: 'Sync is not set up yet.', eTimeout: 'The server took too long (offline?). Will retry.',
+};
+
+const fa = {
+  appName: 'گام',
+  tagline: 'هر روز، یک گام جلوتر.',
+  navToday: 'امروز', navCalendar: 'تقویم', navHabits: 'عادت‌ها', navFocus: 'تمرکز', navStats: 'آمار',
+  mainNav: 'ناوبری اصلی',
+  settings: 'تنظیمات', close: 'بستن', back: 'بازگشت', save: 'ذخیره', cancel: 'انصراف', delete: 'حذف', done: 'تمام',
+  edit: 'ویرایش', add: 'افزودن', next: 'بعدی', finish: 'پایان', skip: 'رد شدن', undo: 'برگرداندن', ok: 'باشه', yes: 'بله', no: 'نه',
+  more: 'بیشتر', confirm: 'تأیید', apply: 'اعمال',
+  gMorning: 'صبح بخیر', gAfternoon: 'ظهر بخیر', gEvening: 'عصر بخیر', gNight: 'هنوز بیداری',
+  prevDay: 'روز قبل', nextDay: 'روز بعد', goToday: 'امروز', weekStrip: 'انتخاب روز',
+  dailyXp: 'امتیاز امروز', xp: 'امتیاز', tasksDone: 'کارها', focusMin: 'تمرکز', streak: 'زنجیره', days: 'روز',
+  minShort: 'د', hourShort: 'س',
+  top3: 'سه کار مهم', top3Hint: 'سه کاری که اگر انجام شوند، امروز روز موفقی است.',
+  tasks: 'کارها', completed: 'انجام‌شده', habitsToday: 'عادت‌های امروز',
+  emptyDay: 'یک صفحهٔ سفید. اولین گام کوچک را بنویس.',
+  emptyTop3: 'تا سه کار را با ★ علامت بزن تا روی مهم‌ترین‌ها تمرکز کنی.',
+  futureLocked: 'این روز هنوز نرسیده — می‌توانی برنامه بریزی، اما تیک نمی‌خورد.',
+  pastDay: 'در حال دیدن یک روز گذشته هستی.',
+  planTomorrow: 'برنامهٔ فردا', planToday: 'برنامه‌ریزی روز',
+  sortManual: 'ترتیب دستی', sortAuto: 'ترتیب هوشمند', sortToggle: 'تغییر حالت مرتب‌سازی',
+  dragHandle: 'برای جابه‌جایی بکش: {t}', moveUp: 'بالا ببر', moveDown: 'پایین ببر',
+  completeTask: 'انجام شد: {t}', uncompleteTask: 'برگرداندن به انجام‌نشده: {t}', cannotFuture: 'کارهای روزهای آینده را نمی‌شود تیک زد.',
+  openTask: 'ویرایش کار: {t}',
+  overcommit: '{p} کار برنامه‌ریزی کرده‌ای. نرخ انجام اخیرت {r}٪ است — شاید بهتر باشد چند کار را حذف یا جابه‌جا کنی.',
+  overcommitNew: '{p} کار برنامه‌ریزی کرده‌ای. زیاد است — با خودِ فردایت مهربان باش.',
+  msgStart: 'هر روز بزرگ با یک تیک کوچک شروع می‌شود.',
+  msgGoing: 'شتاب خوبی گرفتی. زنجیره را نگه دار.',
+  msgClose: 'فقط {n} امتیاز تا هدف امروز!',
+  msgGoal: 'به هدف امروز رسیدی 🎉 هرچه از این به بعد، جایزه است.',
+  msgCap: 'به سقف امتیاز امروز رسیدی. استراحت هم بخشی از برنامه است.',
+  msgTop3Done: 'هر سه کار مهم انجام شد. امروز برنده‌ای.',
+  quickAdd: 'افزودن کار', quickAddPh: 'یک کار بنویس…',
+  quickAddHelp: 'راهنمای نوشتن سریع', addTask: 'افزودن کار',
+  qaHelpTitle: 'سریع‌تر بنویس',
+  qaHelp: [
+    ['!1  !2  !3', 'اولویت زیاد / متوسط / کم — در ابتدای متن یا بعد از فاصله'],
+    ['@18:30', 'ساعت یادآوری'],
+    ['~45m  ~1.5h', 'زمان تخمینی (یا ~45د)'],
+    ['*', 'افزودن به سه کار مهم'],
+    ['فردا  امروز', 'تاریخ (یا tomorrow / today)'],
+    ['هر روز', 'تکرار روزانه (یا every day)'],
+  ],
+  willSaveAs: 'این‌طور ذخیره می‌شود',
+  prio: 'اولویت', p0: 'بدون', p1: 'زیاد', p2: 'متوسط', p3: 'کم',
+  newTask: 'کار جدید', editTask: 'ویرایش کار', title: 'عنوان', notes: 'یادداشت', date: 'تاریخ', estimate: 'زمان تخمینی',
+  reminder: 'یادآور', noReminder: 'بدون یادآور', repeat: 'تکرار', checklist: 'گام‌ها', addStep: 'افزودن گام',
+  removeStep: 'حذف گام', stepDone: 'گام انجام شد: {t}',
+  isTop3: 'سه کار مهم', isTop3Long: 'یکی از سه کار مهم روز', top3Full: 'سه کار مهم پر است — اول یکی را بردار.',
+  moveTo: 'انتقال به…', copyTo: 'کپی به…', startFocus: 'شروع تمرکز', tracked: '{a} از {e} تخمینی ثبت شده',
+  trackedOnly: '{a} ثبت شده', moved: 'منتقل شد به {d}', copied: 'کپی شد به {d}', deleted: 'حذف شد', saved: 'ذخیره شد',
+  titleRequired: 'اول یک عنوان بنویس.', custom: 'دلخواه', minutes: 'دقیقه',
+  rNone: 'هرگز', rDaily: 'هر روز', rWeekdays: 'روزهای خاص', rWeekly: 'هر هفته', rMonthly: 'هر ماه',
+  everyN: 'هر', repeatEnds: 'پایان', noEnd: 'هرگز',
+  seriesQ: 'این یک کار تکراری است', seriesQDel: 'حذف کار تکراری',
+  onlyThis: 'فقط همین یکی', thisAndFuture: 'این و همهٔ بعدی‌ها', wholeSeries: 'همهٔ موارد آیندهٔ سری',
+  pickDate: 'انتخاب تاریخ', tomorrow: 'فردا', today: 'امروز', nextWeek: 'هفتهٔ بعد', in2: 'پس‌فردا',
+  ritualTitle: 'برنامه‌ریزی شبانه', ritualStep: 'مرحلهٔ {a} از {b}',
+  r1Title: 'امروز را با مهربانی ببند', r1Sub: '{d} کار انجام شد. انتخاب کن چه چیزی به فردا برود — بقیه را رها کن.',
+  r1Win: 'یک موفقیت امروز (حتی کوچک)', r1WinPh: 'بالاخره…', nothingLeft: 'هیچ کار نیمه‌کاره‌ای نمانده. عالی.',
+  r2Title: 'فردا را بنویس', r2Sub: 'ذهنت را خالی کن. کوچک یا بزرگ، اینجا بنویس.',
+  r3Title: 'سه کار مهم را انتخاب کن', r3Sub: 'اگر فقط همین سه کار انجام شود، فردا روز موفقی است.',
+  r4Title: 'نیت فردا', r4Sub: 'کسانی که از قبل تصمیم می‌گیرند کِی و کجا شروع کنند، خیلی بیشتر به برنامه‌شان عمل می‌کنند.',
+  intentionPh: 'فردا به خودم افتخار می‌کنم اگر…', startAt: 'اولین کارم را این ساعت شروع می‌کنم',
+  ritualDone: 'فردا آماده است. خوب استراحت کن — حقت است.',
+  intention: 'نیت',
+  prevMonth: 'ماه قبل', nextMonth: 'ماه بعد', routines: 'روتین‌ها', addRoutine: 'روتین جدید',
+  noRoutines: 'هنوز روتینی نداری. هر چیزی را تکرار کن — ورزش، مطالعه، برنامه‌ریزی — تا خودکار ظاهر شود.',
+  dayCell: '{d}: {n} کار، {c} انجام‌شده',
+  habits: 'عادت‌ها', newHabit: 'عادت جدید', editHabit: 'ویرایش عادت', habitName: 'نام',
+  habitType: 'نوع', hCheck: 'بله / خیر', hCount: 'شمارشی', target: 'هدف روزانه', unit: 'واحد', unitPh: 'لیوان',
+  cue: 'نشانه (چسباندن عادت)', cuePh: 'بعد از اینکه چای صبحم را ریختم…', habitDays: 'روزها', color: 'رنگ',
+  archive: 'بایگانی', unarchive: 'بازگردانی', noHabits: 'عادت‌های کوچک روی هم جمع می‌شوند. با یکی شروع کن که دو دقیقه طول بکشد.',
+  plusOne: '‎+۱ {t}', minusOne: '‎−۱ {t}', toggleHabit: 'تغییر وضعیت {t} برای {d}', habitStreak: 'زنجیرهٔ {n} روزه',
+  notScheduled: 'روز استراحت', archived: 'بایگانی‌شده',
+  focus: 'تمرکز', focusTask: 'تمرکز روی', noTask: 'بدون کار (تمرکز آزاد)', chooseTask: 'انتخاب کار',
+  start: 'شروع', pause: 'مکث', resume: 'ادامه', stop: 'توقف و ذخیره', reset: 'دور انداختن', breakTime: 'استراحت',
+  focusDone: 'جلسهٔ تمرکز تمام شد! ‎+{x} امتیاز', breakDone: 'استراحت تمام شد. برای دور بعد آماده‌ای؟',
+  todayFocus: 'تمرکز امروز', sessions: 'جلسه‌ها', focusRing: 'تایمر تمرکز: {t} مانده',
+  minFocus: 'جلسه‌های کمتر از ۱ دقیقه ذخیره نمی‌شوند.', focusing: 'در حال تمرکز',
+  stats: 'آمار', last7: '۷ روز', last30: '۳۰ روز', last90: '۹۰ روز', last365: 'یک سال',
+  totalXp: 'کل امتیاز', completion: 'نرخ انجام', focusHours: 'تمرکز', bestStreak: 'بهترین زنجیره',
+  xpPerDay: 'امتیاز روزانه', focusPerDay: 'دقیقهٔ تمرکز در روز', estVsActual: 'تخمین در برابر واقعیت',
+  estimated: 'تخمین', actual: 'واقعی', habitConsistency: 'پایداری عادت‌ها', byWeekday: 'بهترین روزهای هفته',
+  noData: 'هنوز دادهٔ کافی نیست — چند روز دیگر سر بزن.', level: 'سطح {n}', toNext: '{n} امتیاز تا سطح {l}',
+  accuracyUnder: 'کارهایت {p}٪ بیشتر از تخمینت طول می‌کشند. کمی حاشیه در برنامه بگذار.',
+  accuracyOver: 'کارهایت را {p}٪ سریع‌تر از تخمین تمام می‌کنی. عالی!',
+  accuracyGood: 'تخمین‌هایت دقیق است.',
+  chartHint: 'برای جزئیات روی ستون بزن',
+  barTip: '{d}: {v}',
+  sync: 'همگام‌سازی', syncLocal: 'فقط همین دستگاه', syncOk: 'همگام است', syncing: 'در حال همگام‌سازی…', syncOffline: 'آفلاین — تغییرات نگه داشته می‌شوند و بعداً ارسال می‌شوند',
+  syncError: 'خطای همگام‌سازی', syncPending: '{n} تغییر در صف ارسال', syncStatus: 'وضعیت همگام‌سازی: {s}',
+  syncSetup: 'راه‌اندازی همگام‌سازی', syncIntro: 'همگام‌سازی با پروژهٔ رایگان Firebase خودت انجام می‌شود. هر کار یک سند جداست، پس ویرایش هم‌زمان روی دو دستگاه چیزی را پاک نمی‌کند و تغییرات زنده دیده می‌شوند.',
+  fbConfig: 'تنظیمات Firebase (شیء firebaseConfig را از کنسول بچسبان)', email: 'ایمیل', password: 'رمز عبور',
+  signIn: 'ورود', signUp: 'ساخت حساب', signOut: 'خروج', signedInAs: 'وارد شده با {e}',
+  syncNow: 'همگام‌سازی الان', lastSync: 'آخرین همگام‌سازی: {t}', never: 'هرگز', syncGuide: 'راهنمای راه‌اندازی (۵ دقیقه)',
+  syncSteps: [
+    'به console.firebase.google.com برو ← Add project (طرح رایگان Spark).',
+    'Build ← Authentication ← Get started ← روش Email/Password را فعال کن.',
+    'Build ← Firestore Database ← Create database (حالت production).',
+    'Firestore ← Rules ← قوانین زیر را بچسبان ← Publish.',
+    'Project settings ← Your apps ← Web (</>) ← شیء firebaseConfig را کپی کن و اینجا بچسبان.',
+    'روی همهٔ دستگاه‌ها با همان ایمیل وارد شو.'],
+  badConfig: 'این تنظیمات درست به نظر نمی‌رسد. باید apiKey و projectId داشته باشد.',
+  copyRules: 'کپی قوانین', copiedOk: 'کپی شد',
+  data: 'داده و پشتیبان', backupDl: 'دانلود فایل پشتیبان', restore: 'بازیابی از فایل', restoreTitle: 'بازیابی پشتیبان',
+  restoreSummary: 'پشتیبان {d}: {t} کار، {h} عادت، {r} روتین، {f} جلسهٔ تمرکز ({a} تا {b}).',
+  replaceAll: 'جایگزینی کامل', mergeIn: 'ادغام (جدیدترینِ هر مورد می‌ماند)', replaceWarn: 'جایگزینی همهٔ داده‌های فعلی را پاک می‌کند و پشتیبان را جایش می‌گذارد.',
+  restoredOk: '{n} مورد بازیابی شد.', badBackup: 'این فایل، پشتیبان «گام» نیست.',
+  storage: 'فضای ذخیره', storageUse: '{u} استفاده‌شده · {p}', persisted: 'در برابر پاک‌سازی خودکار محافظت شده', notPersisted: 'ممکن است مرورگر در کمبود فضا پاکش کند',
+  saveFailed: 'ذخیره نشد! ممکن است آخرین تغییرت از دست برود. کمی فضا آزاد کن یا همین الان پشتیبان بگیر.',
+  dbFailed: 'پایگاه دادهٔ محلی در دسترس نیست (حالت خصوصی؟). چیزی ذخیره نخواهد شد.',
+  wipe: 'پاک کردن همهٔ داده‌های این دستگاه', wipeConfirm: 'برای پاک کردن همه چیز روی این دستگاه، کلمهٔ DELETE را بنویس.',
+  reminders: 'یادآورها', notifOn: 'فعال‌سازی اعلان‌ها', notifStatus: 'اعلان‌ها: {s}',
+  nGranted: 'مجاز', nDenied: 'مسدود', nDefault: 'هنوز پرسیده نشده', nUnsupported: 'اینجا پشتیبانی نمی‌شود',
+  notifNote: 'صادقانه: یک وب‌اپ فقط وقتی باز است یا اخیراً استفاده شده می‌تواند یادآوری نشان دهد. برای هشدار مطمئن، یادآورها را به تقویم گوشی‌ات (.ics) بفرست — هر یادآور آنجا یک زنگ واقعی می‌گیرد.',
+  icsExport: 'خروجی یادآورها برای تقویم (.ics)', icsDays: 'کارهای ۶۰ روز آینده + همهٔ روتین‌ها و عادت‌ها به‌صورت رویداد تکراری.',
+  testNotif: 'آزمایش یادآور', reminderNow: 'یادآور', reminderBody: 'وقتش است: {t}',
+  icsDone: 'فایل تقویم آماده است — بازش کن تا زنگ‌ها به تقویمت اضافه شوند.',
+  profile: 'نمایه', yourName: 'نام تو', language: 'زبان', calendar: 'تقویم', calAuto: 'خودکار', calJalali: 'هجری شمسی', calGreg: 'میلادی',
+  digits: 'ارقام فارسی', appearance: 'ظاهر', mode: 'حالت', mSystem: 'سیستم', mLight: 'روشن', mDark: 'تیره', mBlack: 'مشکی',
+  palette: 'تم', fontSize: 'اندازهٔ متن', fsS: 'کوچک', fsM: 'متوسط', fsL: 'بزرگ', haptics: 'لرزش هنگام لمس', sounds: 'صدا',
+  dayRules: 'روز تو', dayStart: 'شروع روز', dayStartHint: 'کارهای بعد از نیمه‌شب تا این ساعت، جزو روز قبل حساب می‌شوند.',
+  weekStart: 'شروع هفته', dailyGoal: 'هدف امتیاز روزانه', defaultSort: 'ترتیب کارها',
+  scoring: 'امتیازها چطور حساب می‌شوند',
+  scoringText: [
+    'امتیاز به کارِ واقعی داده می‌شود، نه به تعداد تیک‌ها.',
+    'امتیاز کار = وزن اولویت × دقیقه (زمان تمرکز ثبت‌شده، وگرنه تخمین تو؛ حداکثر ۲ ساعت).',
+    'خرد کردن یک کار به تکه‌های ریز همان امتیاز کل را می‌دهد — تقلب سودی ندارد.',
+    'سه کار مهم ‎۳۰٪ امتیاز بیشتر می‌گیرند. جلسهٔ تمرکز: هر دقیقه ۱ امتیاز.',
+    'سقف روزانه: {c} امتیاز. روزهای آینده را نمی‌شود تیک زد.',
+    'زنجیره: روزهایی که به هدف برسی یا یکی از سه کار مهم را انجام دهی. یک روز جا انداختن اشکالی ندارد — فقط دو روز پشت سر هم زنجیره را می‌شکند.'],
+  about: 'درباره', install: 'نصب روی گوشی',
+  installSteps: 'اندروید (کروم): منوی ⋮ ← Install app. آیفون (سافاری): دکمهٔ Share ← Add to Home Screen.',
+  installBtn: 'نصب اپ', version: 'نسخهٔ {v}',
+  welcome: 'به «گام» خوش آمدی', welcomeSub: 'برنامه‌ریزی آرام که کمکت می‌کند بیشتر انجام دهی — و حس خوبی هم داشته باشی.',
+  obName: 'چه صدایت کنیم؟', obDay: 'روزت واقعاً از کِی شروع می‌شود؟', obGoal: 'هدف روزانه',
+  obGoalHint: 'متواضعانه شروع کن. بعداً بالاترش ببر — بردهای اول، شتاب می‌سازند.',
+  letsGo: 'برنامهٔ فردا را بنویسیم', startNow: 'شروع',
+  wd: ['ی', 'د', 'س', 'چ', 'پ', 'ج', 'ش'],
+  wdLong: ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه'],
+  levelUp: 'سطح جدید! حالا سطح {n} هستی.',
+  updateReady: 'نسخهٔ جدید آماده است.', reload: 'بارگذاری دوباره',
+  offlineReady: 'آمادهٔ کار آفلاین.',
+  nTasks: '{n} کار',
+  storageFull: 'فضای ذخیره پر است',
+  eRules: 'دسترسی رد شد — قوانین Firestore را بررسی کن (راهنمای راه‌اندازی).', eUnavail: 'سرور در دسترس نیست — دوباره تلاش می‌شود.',
+  eWrongPw: 'ایمیل یا رمز عبور اشتباه است.', eNoUser: 'حسابی با این ایمیل نیست — اول حساب بساز.', eExists: 'این ایمیل قبلاً حساب دارد — وارد شو.',
+  eWeakPw: 'رمز عبور باید حداقل ۶ کاراکتر باشد.', eNetwork: 'خطای شبکه — به اینترنت وصلی؟', eApiKey: 'کلید API معتبر نیست — تنظیمات را دوباره از Firebase کپی کن.',
+  eBadEmail: 'آدرس ایمیل درست به نظر نمی‌رسد.', eNotConfigured: 'همگام‌سازی هنوز راه‌اندازی نشده.', eTimeout: 'سرور دیر جواب داد (آفلاین؟). دوباره تلاش می‌شود.',
+};
+
+export const DICT = { en, fa };
+let lang = 'fa';
+let persianDigits = true;
+let calPref = 'auto';
+
+export function setLang(l) { lang = l === 'en' ? 'en' : 'fa'; }
+export function getLang() { return lang; }
+export function setDigits(v) { persianDigits = !!v; }
+export function setCalendar(c) { calPref = c; }
+export function cal() { return calPref === 'auto' ? (lang === 'fa' ? 'persian' : 'gregory') : calPref; }
+export const isRTL = () => lang === 'fa';
+
+export function t(key, vars) {
+  let s = DICT[lang][key] ?? DICT.en[key] ?? key;
+  if (vars && typeof s === 'string') s = s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
+  return s;
+}
+
+const FA_DIG = '۰۱۲۳۴۵۶۷۸۹';
+export function num(x) {
+  const s = String(x);
+  if (lang === 'fa' && persianDigits) return s.replace(/\d/g, d => FA_DIG[d]).replace(/\./g, '٫');
+  return s;
+}
+// Normalise Persian/Arabic digits typed by the user into ASCII
+export function toAscii(s) {
+  return String(s).replace(/[۰-۹]/g, d => d.charCodeAt(0) - 1776).replace(/[٠-٩]/g, d => d.charCodeAt(0) - 1632);
+}
+
+function locale() {
+  const nu = lang === 'fa' && persianDigits ? 'arabext' : 'latn';
+  return (lang === 'fa' ? 'fa-IR' : 'en-US') + '-u-ca-' + cal() + '-nu-' + nu;
+}
+// Persian dates are assembled from parts: some ICU builds (incl. headless Chromium) emit "۱۴۰۵ آذر ۲۸, شنبه".
+function faAssemble(k, opts) {
+  const parts = new Intl.DateTimeFormat(locale(), opts).formatToParts(parseKey(k));
+  const g = ty => parts.find(p => p.type === ty)?.value;
+  return [g('weekday'), g('day'), g('month'), g('year')].filter(Boolean).join(' ');
+}
+export function fmtDate(k, opts = { weekday: 'long', day: 'numeric', month: 'long' }) {
+  if (lang === 'fa') return faAssemble(k, opts);
+  return new Intl.DateTimeFormat(locale(), opts).format(parseKey(k));
+}
+export function fmtMonth(k) {
+  if (lang === 'fa') return faAssemble(k, { month: 'long', year: 'numeric' });
+  return new Intl.DateTimeFormat(locale(), { month: 'long', year: 'numeric' }).format(parseKey(k));
+}
+export function dayNum(k) { return num(calParts(k, cal()).d); }
+export function fmtTime(hhmm) {
+  if (!hhmm) return '';
+  if (lang === 'fa') return num(hhmm);
+  const [h, m] = hhmm.split(':').map(Number);
+  const d = new Date(2000, 0, 1, h, m);
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d);
+}
+export function fmtDur(min) {
+  min = Math.round(min || 0);
+  const h = Math.floor(min / 60), m = min % 60;
+  if (lang === 'fa') {
+    if (!h) return num(m) + ' دقیقه';
+    return num(h) + ' ساعت' + (m ? ' و ' + num(m) + ' دقیقه' : '');
+  }
+  if (!h) return m + 'm';
+  return h + 'h' + (m ? ' ' + m + 'm' : '');
+}
+export function fmtDurShort(min) {
+  min = Math.round(min || 0);
+  const h = Math.floor(min / 60), m = min % 60;
+  if (lang === 'fa') {
+    // "۱س" is easy to misread as "اس" in Persian fonts, so hours use ۱:۳۰ style
+    if (!h) return num(m) + ' دقیقه';
+    return num(h + (m ? ':' + String(m).padStart(2, '0') : '')) + ' ساعت';
+  }
+  if (!h) return m + 'm';
+  return h + 'h' + (m ? ' ' + m + 'm' : '');
+}
+export function fmtClock(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return num(`${pad2(Math.floor(sec / 60))}:${pad2(sec % 60)}`);
+}
+const pad2 = n => String(n).padStart(2, '0');
+export function fmtBytes(b) {
+  if (b > 1e9) return num((b / 1e9).toFixed(1)) + ' GB';
+  if (b > 1e6) return num((b / 1e6).toFixed(1)) + ' MB';
+  return num(Math.round(b / 1e3)) + ' KB';
+}
+// direction of user-written text, so mixed fa/en lists render naturally
+export function dirOf(s) { return /[\u0600-\u06FF]/.test(s || '') ? 'rtl' : 'ltr'; }

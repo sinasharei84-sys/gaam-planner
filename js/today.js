@@ -1,0 +1,577 @@
+// Today view: progress ring, Top 3, tasks with drag reorder, habits strip, quick add, editor, evening ritual.
+import * as S from './store.js';
+import { t, num, fmtDate, fmtTime, fmtDur, fmtDurShort, dayNum, dirOf, getLang, cal } from './i18n.js';
+import { today, addDays, weekday, diffDays } from './dates.js';
+import { $, $$, esc, icon, sheet, choose, pickDate, toast, haptic, chime, confetti, xpFly, weekdayOrder } from './ui.js';
+import { parseQuick } from './quickadd.js';
+
+export const view = { day: null };
+let root = null;
+let renderToken = 0;
+
+const prioName = p => t(['p0', 'p1', 'p2', 'p3'][p || 0]);
+
+function greeting() {
+  const h = new Date().getHours();
+  return t(h < 4 ? 'gNight' : h < 12 ? 'gMorning' : h < 17 ? 'gAfternoon' : h < 22 ? 'gEvening' : 'gNight');
+}
+function dayTitle(k) {
+  const d = diffDays(today(), k);
+  if (d === 0) return t('today');
+  if (d === 1) return t('tomorrow');
+  return fmtDate(k, { weekday: 'long' });
+}
+
+export async function renderToday(el, { syncDot }) {
+  root = el;
+  const my = ++renderToken;
+  const k = view.day || today();
+  const tk = today();
+  const [tasks, note, stats, habits, logs] = await Promise.all([
+    S.getDay(k), S.getDayNote(k), S.allStats(),
+    S.habits(), S.logsRange(k, k),
+  ]);
+  if (my !== renderToken) return;
+  const st = stats.find(s => s.id === k) || await S.recomputeDay(k);
+  const sm = new Map(stats.map(s => [s.id, s]));
+  const streak = S.streakInfo(stats);
+  const goal = S.prefs.goal || 150;
+  const cap = S.dailyCap();
+  const sorted = S.sortTasks(tasks.filter(x => !x.done), S.prefs.sort);
+  const top3 = sorted.filter(x => x.mit);
+  const rest = sorted.filter(x => !x.mit);
+  const done = tasks.filter(x => x.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const future = k > tk;
+  const tracked = new Map();
+  await Promise.all(tasks.map(async x => tracked.set(x.id, await S.trackedFor(x.id))));
+  if (my !== renderToken) return;
+
+  // week strip
+  const order = weekdayOrder();
+  const wStart = addDays(k, -order.indexOf(weekday(k)));
+  const week = Array.from({ length: 7 }, (_, i) => addDays(wStart, i));
+  const fa = getLang() === 'fa';
+
+  // message (goal-gradient & positive framing)
+  let msg = t('msgStart'), win = false;
+  if (st.mitTotal && st.mitDone === st.mitTotal && st.mitTotal >= 1 && top3.length === 0) { msg = t('msgTop3Done'); win = true; }
+  if (st.raw >= cap) { msg = t('msgCap'); win = true; }
+  else if (st.xp >= goal) { msg = t('msgGoal'); win = true; }
+  else if (st.xp >= goal * 0.6) msg = t('msgClose', { n: num(goal - st.xp) });
+  else if (st.xp > 0) msg = t('msgGoing');
+
+  // overcommitment check (planning fallacy)
+  const openMin = sorted.reduce((s, x) => s + (x.est || 15), 0);
+  const recent = stats.filter(s => s.id < tk && s.id >= addDays(tk, -14) && s.total);
+  const rate = recent.length >= 3 ? Math.round(100 * recent.reduce((a, s) => a + s.done, 0) / recent.reduce((a, s) => a + s.total, 0)) : null;
+  const over = k >= tk && openMin > 8 * 60;
+
+  const P = 2 * Math.PI * 46;
+  const frac = Math.min(1, st.xp / goal);
+  const frac2 = Math.min(1, Math.max(0, (st.xp - goal) / goal));
+  const showPlan = (k === tk && new Date().getHours() >= 17) || k === addDays(tk, 1);
+  const hDue = habits.filter(h => S.habitDue(h, k) && !(h.created && k < h.created));
+
+  el.innerHTML = `
+  <section class="view today" aria-labelledby="dayTitle">
+    <header class="top">
+      <div class="hello"><small>${esc(greeting())}${S.prefs.name ? '، '.replace('،', fa ? '،' : ',') + esc(S.prefs.name) : ''} · ${esc(fmtDate(k, { day: 'numeric', month: 'long' }))}</small>
+      <h1 id="dayTitle">${esc(dayTitle(k))}</h1></div>
+      ${syncDot}
+      <button class="iconbtn" data-act="settings" aria-label="${esc(t('settings'))}">${icon('gear')}</button>
+    </header>
+    <div class="week" role="group" aria-label="${esc(t('weekStrip'))}">
+      <button class="iconbtn" data-act="wprev" aria-label="${esc(t('prevDay'))}">${icon(fa ? 'right' : 'left', 's')}</button>
+      <div class="days">${week.map(d => {
+        const s = sm.get(d);
+        return `<button class="wd${d === k ? ' sel' : ''}${d === tk ? ' today' : ''}" data-day="${d}" aria-label="${esc(fmtDate(d))}"${d === k ? ' aria-current="date"' : ''}>
+        <span>${esc(t('wd')[weekday(d)])}</span><b>${dayNum(d)}</b><i class="${s?.met ? 'met' : s?.total ? 'has' : ''}"></i></button>`;
+      }).join('')}</div>
+      <button class="iconbtn" data-act="wnext" aria-label="${esc(t('nextDay'))}">${icon(fa ? 'left' : 'right', 's')}</button>
+    </div>
+    ${k !== tk ? `<div class="notice info">${icon('info', 's')}<span style="flex:1">${esc(future ? t('futureLocked') : t('pastDay'))}</span><button class="chipbtn" data-act="today">${esc(t('goToday'))}</button></div>` : ''}
+    <div class="card hero">
+      <div class="ring" role="img" aria-label="${esc(t('dailyXp') + ': ' + num(st.xp) + ' / ' + num(goal))}">
+        <svg viewBox="0 0 108 108"><circle class="bgc" cx="54" cy="54" r="46"/><circle class="fg" cx="54" cy="54" r="46" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/>${frac2 > 0 ? `<circle class="fg2" cx="54" cy="54" r="46" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac2)}"/>` : ''}</svg>
+        <div class="lbl"><div><b class="num">${num(st.xp)}</b><small>/ ${num(goal)} ${esc(t('xp'))}</small></div></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="ic acc">${icon('check', 's')}</div><div><span>${esc(t('tasksDone'))}</span><b class="num">${num(st.done)} / ${num(st.total)}</b></div></div>
+        <div class="kpi"><div class="ic">${icon('hourglass', 's')}</div><div><span>${esc(t('focusMin'))}</span><b class="num">${esc(fmtDurShort(st.focusMin))}</b></div></div>
+        <div class="kpi"><div class="ic fire">${icon('flame', 's')}</div><div><span>${esc(t('streak'))}</span><b class="num">${num(streak.cur)} ${esc(t('days'))}</b></div></div>
+      </div>
+    </div>
+    <p class="nudge${win ? ' win' : ''}">${icon(win ? 'sparkle' : 'target', 's')}<span>${esc(msg)}</span></p>
+    ${over ? `<div class="notice">${icon('alert', 's')}<span>${esc(rate != null ? t('overcommit', { p: fmtDur(openMin), r: num(rate) }) : t('overcommitNew', { p: fmtDur(openMin) }))}</span></div>` : ''}
+    ${note.intention || note.startAt ? `<div class="card intent"><small>${esc(t('intention'))}</small><span dir="auto">${esc(note.intention || '')}</span>${note.startAt ? ` <span class="tag acc">${icon('clock', 'xs')} ${esc(fmtTime(note.startAt))}</span>` : ''}</div>` : ''}
+
+    <div class="sec"><h2>${icon('star', 's')} ${esc(t('top3'))} <span class="cnt num">${num(st.mitDone)}/${num(Math.max(st.mitTotal, 3))}</span></h2></div>
+    ${top3.length ? `<ul class="list" data-list="mit">${top3.map(x => taskRow(x, tracked.get(x.id), future)).join('')}</ul>` : `<p class="hint">${esc(st.mitDone ? t('msgTop3Done') : t('emptyTop3'))}</p>`}
+
+    <div class="sec"><h2>${icon('list', 's')} ${esc(t('tasks'))} <span class="cnt num">${num(rest.length)}</span></h2>
+      <button class="chipbtn${S.prefs.sort === 'manual' ? ' on' : ''}" data-act="sort" aria-label="${esc(t('sortToggle'))}: ${esc(t(S.prefs.sort === 'manual' ? 'sortManual' : 'sortAuto'))}">${icon('sort', 'xs')} ${esc(t(S.prefs.sort === 'manual' ? 'sortManual' : 'sortAuto'))}</button></div>
+    ${rest.length ? `<ul class="list" data-list="rest">${rest.map(x => taskRow(x, tracked.get(x.id), future)).join('')}</ul>`
+      : (!tasks.length ? `<div class="empty">${icon('leaf')}${esc(t('emptyDay'))}</div>` : '')}
+
+    ${done.length ? `<details class="donebox"${done.length <= 3 ? ' open' : ''}><summary class="sec"><h2>${icon('right', 's chev')} ${esc(t('completed'))} <span class="cnt num">${num(done.length)}</span></h2></summary>
+      <ul class="list">${done.map(x => taskRow(x, tracked.get(x.id), future)).join('')}</ul></details>` : ''}
+
+    ${hDue.length ? `<div class="sec"><h2>${icon('leaf', 's')} ${esc(t('habitsToday'))} <span class="cnt num">${num(st.habitsDone)}/${num(st.habitsDue)}</span></h2></div>
+      <div class="hstrip">${hDue.map(h => habitChip(h, logs, k, future)).join('')}</div>` : ''}
+
+    ${showPlan ? `<button class="cta" data-act="plan">${icon('moonstar')}<span><b>${esc(t(k === tk ? 'planTomorrow' : 'planToday'))}</b><small>${esc(t('r4Sub').split('.')[0])}.</small></span>${icon(fa ? 'left' : 'right')}</button>` : ''}
+  </section>`;
+
+  bind(el, k, { tasks, top3, rest, future, habits: hDue, logs });
+  mountQuickAdd(k);
+}
+
+function taskRow(x, tracked, future) {
+  const meta = [];
+  if (x.rem) meta.push(`<span>${icon('bell', 'xs')}${esc(fmtTime(x.rem))}</span>`);
+  if (x.est || tracked) meta.push(`<span>${icon('hourglass', 'xs')}${tracked ? esc(fmtDurShort(tracked)) + (x.est ? ' / ' : '') : ''}${x.est ? esc(fmtDurShort(x.est)) : ''}</span>`);
+  if (x.seriesId) meta.push(`<span>${icon('repeat', 'xs')}</span>`);
+  if (x.steps?.length) meta.push(`<span>${icon('check', 'xs')}${num(x.steps.filter(s => s.d).length)}/${num(x.steps.length)}</span>`);
+  if (x.notes) meta.push(`<span>${icon('edit', 'xs')}</span>`);
+  const cls = ['task', x.prio ? 'p' + x.prio : '', x.done ? 'done' : '', x.mit ? 'mit' : ''].join(' ');
+  const lockFuture = future && !x.done;
+  return `<li class="${cls}" data-id="${esc(x.id)}">
+    <button class="chk" data-act="toggle" ${lockFuture ? 'disabled' : ''} aria-label="${esc(lockFuture ? t('cannotFuture') : t(x.done ? 'uncompleteTask' : 'completeTask', { t: x.title }))}" aria-pressed="${x.done}"><span><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>
+    <div class="tb" data-act="open" role="button" tabindex="0" aria-label="${esc(t('openTask', { t: x.title }))}"><span class="tt" dir="${dirOf(x.title)}">${esc(x.title)}</span>${meta.length ? `<span class="meta">${meta.join('')}</span>` : ''}</div>
+    ${x.done ? '' : `<button class="star" data-act="mit" aria-pressed="${!!x.mit}" aria-label="${esc(t('isTop3Long'))}">${icon('star', 's')}</button>
+    <span class="grip" role="button" tabindex="0" aria-label="${esc(t('dragHandle', { t: x.title }))}" aria-keyshortcuts="ArrowUp ArrowDown">${icon('grip', 's')}</span>`}
+  </li>`;
+}
+
+function habitChip(h, logs, k, future) {
+  const v = logs.find(l => l.habitId === h.id)?.v || 0;
+  const target = h.type === 'count' ? (h.target || 1) : 1;
+  const f = Math.min(1, v / target);
+  const C = 2 * Math.PI * 15;
+  const label = h.type === 'count' ? t('plusOne', { t: h.name }) : t('toggleHabit', { t: h.name, d: t('today') });
+  return `<button class="hchip" data-habit="${esc(h.id)}" ${future ? 'disabled' : ''} aria-label="${esc(label)} (${num(v)}/${num(target)})" style="--hc:${esc(h.color || 'var(--acc)')}">
+    <span class="hring${f >= 1 ? ' full' : ''}"><svg viewBox="0 0 36 36"><circle class="b" cx="18" cy="18" r="15"/><circle class="f" cx="18" cy="18" r="15" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - f)}"/></svg><span class="c">${f >= 1 ? icon('check', 'xs') : h.type === 'count' ? num(v) : ''}</span></span>
+    <span class="n" dir="${dirOf(h.name)}">${esc(h.name)}${h.type === 'count' ? `<small>${num(v)}/${num(target)} ${esc(h.unit || '')}</small>` : ''}</span></button>`;
+}
+
+function bind(el, k, ctx) {
+  el.onclick = async e => {
+    const b = e.target.closest('[data-act],[data-day],[data-habit]');
+    if (!b) return;
+    if (b.dataset.day) { view.day = b.dataset.day; haptic(5); return window.gaam.render(); }
+    if (b.dataset.habit) return tapHabit(b, ctx, k);
+    const act = b.dataset.act;
+    const li = b.closest('.task');
+    const task = li && ctx.tasks.find(x => x.id === li.dataset.id);
+    switch (act) {
+      case 'settings': return window.gaam.openSettings();
+      case 'wprev': view.day = addDays(k, -1); return window.gaam.render();
+      case 'wnext': view.day = addDays(k, 1); return window.gaam.render();
+      case 'today': view.day = today(); return window.gaam.render();
+      case 'sort': await S.savePrefs({ sort: S.prefs.sort === 'manual' ? 'auto' : 'manual' }); return;
+      case 'plan': return openRitual(k === today() ? addDays(k, 1) : k);
+      case 'toggle': return toggle(task, li);
+      case 'open': return openEditor(task);
+      case 'mit': return toggleMit(task, ctx);
+    }
+  };
+  el.onkeydown = e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tb')) { e.preventDefault(); e.target.click(); }
+    if (e.target.matches('.grip') && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const li = e.target.closest('.task'); const listEl = li.parentElement;
+      const list = (listEl.dataset.list === 'mit' ? ctx.top3 : ctx.rest);
+      const i = list.findIndex(x => x.id === li.dataset.id);
+      const to = i + (e.key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= list.length) return;
+      manualReorder(list, li.dataset.id, to, true);
+    }
+  };
+  $$('.grip', el).forEach(g => g.addEventListener('pointerdown', e => startDrag(e, g, ctx)));
+  // horizontal swipe on the week strip changes week
+  const wk = $('.week', el);
+  let sx = null;
+  wk.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  wk.addEventListener('touchend', e => {
+    if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
+    if (Math.abs(dx) < 60) return;
+    const dir = (dx < 0 ? 1 : -1) * (getLang() === 'fa' ? -1 : 1);
+    view.day = addDays(k, 7 * dir); window.gaam.render();
+  });
+}
+
+async function manualReorder(list, id, to, refocus) {
+  if (S.prefs.sort !== 'manual') { await S.savePrefs({ sort: 'manual' }); toast(t('sortManual')); }
+  await S.reorder(list, id, to);
+  if (refocus) setTimeout(() => $(`.task[data-id="${CSS.escape(id)}"] .grip`)?.focus(), 80);
+}
+
+// ---------- drag to reorder (pointer events: works for touch, pen, mouse) ----------
+function startDrag(e, grip, ctx) {
+  e.preventDefault();
+  const li = grip.closest('.task'); const ul = li.parentElement;
+  const items = [...ul.children];
+  const list = ul.dataset.list === 'mit' ? ctx.top3 : ctx.rest;
+  const rects = items.map(x => x.getBoundingClientRect());
+  const startY = e.clientY;
+  const from = items.indexOf(li);
+  let to = from;
+  li.classList.add('dragging');
+  grip.setPointerCapture(e.pointerId);
+  haptic(15);
+  const move = ev => {
+    const dy = ev.clientY - startY;
+    li.style.transform = `translateY(${dy}px) scale(1.02)`;
+    const cy = rects[from].top + rects[from].height / 2 + dy;
+    to = from;
+    for (let i = 0; i < rects.length; i++) {
+      const mid = rects[i].top + rects[i].height / 2;
+      if (i < from && cy < mid) { to = i; break; }
+      if (i > from && cy > mid) to = i;
+    }
+    const h = rects[from].height + 8;
+    items.forEach((x, i) => {
+      if (x === li) return;
+      let s = 0;
+      if (from < to && i > from && i <= to) s = -h;
+      if (from > to && i < from && i >= to) s = h;
+      x.style.transform = s ? `translateY(${s}px)` : '';
+    });
+    // auto-scroll near edges
+    if (ev.clientY < 80) scrollBy(0, -8); else if (ev.clientY > innerHeight - 160) scrollBy(0, 8);
+  };
+  const up = async () => {
+    grip.removeEventListener('pointermove', move);
+    grip.removeEventListener('pointerup', up);
+    grip.removeEventListener('pointercancel', up);
+    items.forEach(x => { x.style.transform = ''; });
+    li.classList.remove('dragging');
+    if (to !== from) { haptic(10); await manualReorder(list, li.dataset.id, to); }
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', up);
+  grip.addEventListener('pointercancel', up);
+}
+
+async function toggle(task, li) {
+  if (!task) return;
+  if (!task.done && !S.canComplete(task.date)) { toast(t('cannotFuture'), { type: 'err' }); return; }
+  const before = (await S.statsRange(task.date, task.date))[0];
+  li.classList.toggle('done'); li.classList.add('pop');
+  haptic(task.done ? 8 : 18);
+  try { await S.toggleDone(task); } catch { return; }
+  const after = (await S.statsRange(task.date, task.date))[0];
+  if (task.done) {
+    const gained = (after?.xp || 0) - (before?.xp || 0);
+    xpFly(li.querySelector('.chk'), gained);
+    chime(task.mit ? 'big' : 'done');
+    const goal = S.prefs.goal || 150;
+    if ((before?.xp || 0) < goal && (after?.xp || 0) >= goal) { confetti(); chime('big'); toast(t('msgGoal')); }
+    else if (task.mit && after?.mitDone === after?.mitTotal && after.mitTotal >= 1) { confetti(); toast(t('msgTop3Done')); }
+    else toast(t('completeTask', { t: task.title }).replace(/:.*/, '') + ' ✓', { action: t('undo'), onAction: () => S.toggleDone(task) });
+    checkLevelUp(before, after);
+  }
+}
+async function checkLevelUp(before, after) {
+  if (!before || !after || after.xp <= before.xp) return;
+  const all = await S.allStats();
+  const total = all.reduce((s, x) => s + x.xp, 0);
+  const prevTotal = total - (after.xp - before.xp);
+  const a = S.levelOf(prevTotal).lvl, b = S.levelOf(total).lvl;
+  if (b > a) setTimeout(() => { confetti(); toast(t('levelUp', { n: num(b) }), { ms: 4500 }); }, 700);
+}
+
+async function toggleMit(task, ctx) {
+  if (!task.mit) {
+    const count = ctx.tasks.filter(x => x.mit && x.date === task.date).length;
+    if (count >= 3) { toast(t('top3Full'), { type: 'err' }); haptic(30); return; }
+  }
+  haptic(8);
+  await S.updateTask(task, { mit: !task.mit });
+}
+
+async function tapHabit(b, ctx, k) {
+  const h = ctx.habits.find(x => x.id === b.dataset.habit);
+  if (!h) return;
+  if (k > today()) { toast(t('cannotFuture'), { type: 'err' }); return; }
+  const v = ctx.logs.find(l => l.habitId === h.id)?.v || 0;
+  const target = h.type === 'count' ? (h.target || 1) : 1;
+  const nv = h.type === 'count' ? v + 1 : (v >= 1 ? 0 : 1);
+  haptic(12);
+  await S.setHabit(h, k, nv);
+  if (nv >= target && v < target) { chime('done'); xpFly(b, S.HABIT_XP); }
+}
+
+// ---------- quick add ----------
+let qaEl = null;
+function mountQuickAdd(k) {
+  qaEl?.remove();
+  qaEl = document.createElement('div');
+  qaEl.className = 'qa';
+  qaEl.innerHTML = `<div class="preview" hidden aria-live="polite"></div>
+  <form autocomplete="off"><button type="button" class="iconbtn" data-help aria-label="${esc(t('quickAddHelp'))}">${icon('help', 's')}</button>
+  <label class="sr" for="qaInput">${esc(t('quickAdd'))}</label>
+  <input id="qaInput" enterkeyhint="done" placeholder="${esc(t('quickAddPh'))}" dir="auto" maxlength="300">
+  <button class="add" type="submit" aria-label="${esc(t('addTask'))}">${icon('plus')}</button></form>`;
+  document.body.appendChild(qaEl);
+  const input = $('input', qaEl), pv = $('.preview', qaEl), form = $('form', qaEl);
+  const draft = sessionStorage.getItem('qaDraft'); if (draft) input.value = draft;
+  const upd = () => {
+    sessionStorage.setItem('qaDraft', input.value);
+    const v = input.value.trim();
+    if (!v) { pv.hidden = true; return; }
+    const p = parseQuick(v);
+    const date = p.day != null ? addDays(today(), p.day) : k;
+    const tags = [];
+    if (p.prio) tags.push(`<span class="tag p${p.prio}">${esc(t('prio'))}: ${esc(prioName(p.prio))}</span>`);
+    if (p.rem) tags.push(`<span class="tag">${icon('bell', 'xs')} ${esc(fmtTime(p.rem))}</span>`);
+    if (p.est) tags.push(`<span class="tag">${icon('hourglass', 'xs')} ${esc(fmtDur(p.est))}</span>`);
+    if (p.mit) tags.push(`<span class="tag acc">${icon('star', 'xs')} ${esc(t('top3'))}</span>`);
+    if (p.repeat) tags.push(`<span class="tag">${icon('repeat', 'xs')} ${esc(t({ daily: 'rDaily', weekly: 'rWeekly', monthly: 'rMonthly' }[p.repeat.freq]))}</span>`);
+    tags.push(`<span class="tag">${icon('calendar', 'xs')} ${esc(dayTitle(date))}${date !== today() && date !== addDays(today(), 1) ? '' : ''}</span>`);
+    pv.innerHTML = `<small>${esc(t('willSaveAs'))}</small><span class="pt" dir="${dirOf(p.title)}">${esc(p.title || '…')}</span><div class="tags">${tags.join('')}</div>`;
+    pv.hidden = false;
+  };
+  input.addEventListener('input', upd);
+  upd();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const v = input.value.trim(); if (!v) return;
+    const p = parseQuick(v);
+    if (!p.title) { toast(t('titleRequired'), { type: 'err' }); return; }
+    const date = p.day != null ? addDays(today(), p.day) : k;
+    if (p.mit) {
+      const day = await S.getDay(date);
+      if (day.filter(x => x.mit && !x.done).length >= 3) { p.mit = false; toast(t('top3Full')); }
+    }
+    input.value = ''; sessionStorage.removeItem('qaDraft'); pv.hidden = true;
+    haptic(10);
+    try {
+      await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, est: p.est, mit: p.mit, date, repeat: p.repeat, cal: cal() });
+      if (date !== k) toast(t('moved', { d: fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) }));
+    } catch { input.value = v; }
+    input.focus();
+  };
+  $('[data-help]', qaEl).onclick = () => {
+    sheet({ title: t('qaHelpTitle'), body: `<div style="display:grid;gap:10px">${t('qaHelp').map(([a, b]) => `<div class="row"><code class="tag" dir="ltr" style="min-width:110px;justify-content:center">${esc(a)}</code><span class="grow" style="font-size:.9em">${esc(b)}</span></div>`).join('')}</div>
+      <p class="hint" style="margin-top:14px">"Email!1" → ${esc(getLang() === 'fa' ? 'بدون اولویت (چسبیده به متن)' : 'no priority (attached to a word)')} · "!1 Email" / "Email !1" → ${esc(prioName(1))}</p>` });
+  };
+}
+export function unmountQuickAdd() { qaEl?.remove(); qaEl = null; }
+
+// ---------- task editor ----------
+const ESTS = [5, 15, 25, 45, 60, 90, 120];
+export async function openEditor(task, { date } = {}) {
+  const isNew = !task;
+  const series = task?.seriesId ? (await S.allSeries()).find(s => s.id === task.seriesId) : null;
+  const f = task ? JSON.parse(JSON.stringify(task)) : { title: '', notes: '', date: date || view.day || today(), prio: 0, est: 0, rem: '', mit: false, steps: [] };
+  f.repeat = series ? { ...series.rule } : { freq: 'none', interval: 1, days: [] };
+  const tracked = task ? await S.trackedFor(task.id) : 0;
+  const fa = getLang() === 'fa';
+  const s = sheet({
+    title: t(isNew ? 'newTask' : 'editTask'), full: true,
+    body: `<form id="ed" novalidate>
+      <label class="sr" for="edTitle">${esc(t('title'))}</label>
+      <input id="edTitle" class="inp big" dir="auto" value="${esc(f.title)}" placeholder="${esc(t('title'))}" ${isNew ? 'autofocus' : ''} maxlength="300">
+      <div class="field"><span class="lbl" id="lp">${esc(t('prio'))}</span><div class="seg prio" role="group" aria-labelledby="lp">${[1, 2, 3, 0].map(p => `<button type="button" data-prio="${p}" data-v="${p}" aria-pressed="${f.prio === p}">${esc(prioName(p))}</button>`).join('')}</div></div>
+      <label class="switch"><span>${icon('star', 's')} ${esc(t('isTop3Long'))}</span><input type="checkbox" id="edMit" ${f.mit ? 'checked' : ''}></label>
+      <div class="field"><span class="lbl">${esc(t('date'))}</span><button type="button" class="btn block" id="edDate" style="justify-content:flex-start">${icon('calendar', 's')} <span></span></button></div>
+      <div class="field"><span class="lbl" id="le">${esc(t('estimate'))}</span><div class="chips" role="group" aria-labelledby="le">${ESTS.map(m => `<button type="button" data-est="${m}" aria-pressed="${f.est === m}">${esc(fmtDurShort(m))}</button>`).join('')}
+        <input type="number" inputmode="numeric" min="0" max="1440" class="inp" id="edEst" style="width:96px;padding:6px 10px" aria-label="${esc(t('estimate') + ' (' + t('minutes') + ')')}" placeholder="${esc(t('custom'))}" value="${f.est && !ESTS.includes(f.est) ? f.est : ''}"></div>
+        ${tracked ? `<p class="hint" style="margin:8px 2px 0">${esc(f.est ? t('tracked', { a: fmtDur(tracked), e: fmtDur(f.est) }) : t('trackedOnly', { a: fmtDur(tracked) }))}</p>` : ''}</div>
+      <div class="field"><label for="edRem">${esc(t('reminder'))}</label><div class="row"><input type="time" id="edRem" class="inp grow" value="${esc(f.rem || '')}" dir="ltr"><button type="button" class="btn sm" id="edRemClr" aria-label="${esc(t('noReminder'))}">${icon('x', 's')}</button></div></div>
+      <div class="field"><span class="lbl" id="lr">${esc(t('repeat'))}</span><div class="seg" role="group" aria-labelledby="lr">${['none', 'daily', 'weekdays', 'weekly', 'monthly'].map(r => `<button type="button" data-rep="${r}" aria-pressed="${f.repeat.freq === r}">${esc(t({ none: 'rNone', daily: 'rDaily', weekdays: 'rWeekdays', weekly: 'rWeekly', monthly: 'rMonthly' }[r]))}</button>`).join('')}</div>
+        <div id="repExtra" style="margin-top:8px"></div></div>
+      <div class="field"><span class="lbl">${esc(t('checklist'))}</span><ul class="steps" id="edSteps"></ul>
+        <div class="row" style="margin-top:6px"><input class="inp grow" id="edStepNew" dir="auto" placeholder="${esc(t('addStep'))}" aria-label="${esc(t('addStep'))}"><button type="button" class="btn sm" id="edStepAdd" aria-label="${esc(t('addStep'))}">${icon('plus', 's')}</button></div></div>
+      <div class="field"><label for="edNotes">${esc(t('notes'))}</label><textarea id="edNotes" class="inp" dir="auto">${esc(f.notes || '')}</textarea></div>
+      ${isNew ? '' : `<div class="actions">
+        <button type="button" class="btn" data-x="focus">${icon('hourglass', 's')} ${esc(t('startFocus'))}</button>
+        <button type="button" class="btn" data-x="move">${icon('move', 's')} ${esc(t('moveTo'))}</button>
+        <button type="button" class="btn" data-x="copy">${icon('copy', 's')} ${esc(t('copyTo'))}</button>
+        <button type="button" class="btn danger" data-x="del">${icon('trash', 's')} ${esc(t('delete'))}</button></div>`}
+    </form>`,
+    foot: `<button class="btn" data-close2>${esc(t('cancel'))}</button><button class="btn pri" data-save>${esc(t('save'))}</button>`,
+  });
+  const el = s.el;
+  const dateBtn = $('#edDate span', el);
+  const showDate = () => { dateBtn.textContent = fmtDate(f.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+  showDate();
+  const press = (sel, attr, val) => $$(sel, el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(val))));
+  $$('[data-prio]', el).forEach(b => b.onclick = () => { f.prio = +b.dataset.prio; press('[data-prio]', 'prio', f.prio); haptic(5); });
+  $$('[data-est]', el).forEach(b => b.onclick = () => { f.est = f.est === +b.dataset.est ? 0 : +b.dataset.est; press('[data-est]', 'est', f.est); $('#edEst', el).value = ''; });
+  $('#edEst', el).oninput = e => { f.est = Math.max(0, Math.min(1440, parseInt(e.target.value, 10) || 0)); press('[data-est]', 'est', -1); };
+  $('#edRemClr', el).onclick = () => { $('#edRem', el).value = ''; };
+  $('#edDate', el).onclick = async () => { const d = await pickDate(f.date); if (d) { f.date = d; showDate(); } };
+  const repExtra = $('#repExtra', el);
+  const drawRep = () => {
+    const r = f.repeat;
+    if (r.freq === 'weekdays') {
+      if (!r.days?.length) r.days = [weekday(f.date)];
+      repExtra.innerHTML = `<div class="dows" role="group" aria-label="${esc(t('habitDays'))}">${weekdayOrder().map(d => `<button type="button" data-dow="${d}" aria-pressed="${r.days.includes(d)}" aria-label="${esc(t('wdLong')[d])}">${esc(t('wd')[d])}</button>`).join('')}</div>`;
+      $$('[data-dow]', repExtra).forEach(b => b.onclick = () => { const d = +b.dataset.dow; r.days = r.days.includes(d) ? r.days.filter(x => x !== d) : [...r.days, d]; if (!r.days.length) r.days = [d]; drawRep(); });
+    } else if (r.freq === 'daily' || r.freq === 'weekly') {
+      repExtra.innerHTML = `<div class="row"><span>${esc(t('everyN'))}</span><input type="number" min="1" max="30" class="inp" style="width:80px" id="repN" value="${r.interval || 1}" aria-label="${esc(t('everyN'))}"><span>${esc(r.freq === 'daily' ? t('days') : (fa ? 'هفته' : 'week(s)'))}</span></div>`;
+      $('#repN', repExtra).oninput = e => { r.interval = Math.max(1, Math.min(30, parseInt(e.target.value, 10) || 1)); };
+    } else repExtra.innerHTML = '';
+  };
+  $$('[data-rep]', el).forEach(b => b.onclick = () => { f.repeat.freq = b.dataset.rep; press('[data-rep]', 'rep', f.repeat.freq); drawRep(); });
+  drawRep();
+  const stepsEl = $('#edSteps', el);
+  const drawSteps = () => {
+    stepsEl.innerHTML = f.steps.map((st, i) => `<li class="${st.d ? 'd' : ''}"><input type="checkbox" data-sd="${i}" ${st.d ? 'checked' : ''} aria-label="${esc(t('stepDone', { t: st.t }))}"><input class="inp" data-st="${i}" dir="auto" value="${esc(st.t)}" aria-label="${esc(t('checklist'))} ${i + 1}"><button type="button" class="iconbtn" data-sx="${i}" aria-label="${esc(t('removeStep'))}">${icon('x', 's')}</button></li>`).join('');
+    $$('[data-sd]', stepsEl).forEach(c => c.onchange = () => { f.steps[+c.dataset.sd].d = c.checked; drawSteps(); });
+    $$('[data-st]', stepsEl).forEach(c => c.oninput = () => { f.steps[+c.dataset.st].t = c.value; });
+    $$('[data-sx]', stepsEl).forEach(c => c.onclick = () => { f.steps.splice(+c.dataset.sx, 1); drawSteps(); });
+  };
+  drawSteps();
+  const addStep = () => { const i = $('#edStepNew', el); const v = i.value.trim(); if (!v) return; f.steps.push({ id: S.uid(), t: v, d: false }); i.value = ''; drawSteps(); i.focus(); };
+  $('#edStepAdd', el).onclick = addStep;
+  $('#edStepNew', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addStep(); } };
+  $('[data-close2]', el).onclick = () => s.close();
+  $('#ed', el).onsubmit = e => { e.preventDefault(); doSave(); };
+
+  const collect = () => {
+    f.title = $('#edTitle', el).value.trim();
+    f.notes = $('#edNotes', el).value;
+    f.rem = $('#edRem', el).value || '';
+    f.mit = $('#edMit', el).checked;
+    f.steps = f.steps.filter(x => x.t.trim());
+    return f;
+  };
+  const doSave = async () => {
+    collect();
+    if (!f.title) { toast(t('titleRequired'), { type: 'err' }); $('#edTitle', el).focus(); return; }
+    if (f.mit && (!task || !task.mit)) {
+      const day = await S.getDay(f.date);
+      if (day.filter(x => x.mit && x.id !== task?.id).length >= 3) { toast(t('top3Full'), { type: 'err' }); return; }
+    }
+    try {
+      if (isNew) {
+        await S.createTask({ ...f, repeat: f.repeat.freq === 'none' ? null : f.repeat, cal: cal() });
+      } else if (task.seriesId) {
+        const fields = { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, steps: f.steps, repeat: f.repeat, cal: series?.cal || cal(), date: f.date };
+        const templateChanged = ['title', 'notes', 'prio', 'est', 'rem'].some(k => (task[k] || '') !== (f[k] || '')) || JSON.stringify(f.repeat) !== JSON.stringify(series?.rule || {});
+        let scope = 'one';
+        if (templateChanged) {
+          scope = await choose({ title: t('seriesQ'), options: [{ label: t('onlyThis'), value: 'one' }, { label: t('thisAndFuture'), value: 'all', cls: 'pri' }] });
+          if (!scope) return;
+        }
+        if (scope === 'all') {
+          await S.editSeriesFrom(task, fields);
+          const fresh = await S.getTask(task.id);
+          if (fresh && !fresh.deleted) await S.updateTask(fresh, { mit: f.mit, steps: f.steps, date: f.date, custom: f.date !== task.date ? true : fresh.custom });
+        } else {
+          await S.updateTask(task, { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, mit: f.mit, steps: f.steps, date: f.date, custom: true });
+        }
+      } else {
+        if (f.repeat.freq !== 'none') {
+          // turning a one-off task into a routine
+          await S.deleteTask(task);
+          await S.createTask({ ...f, repeat: f.repeat, cal: cal() });
+        } else {
+          await S.updateTask(task, { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, mit: f.mit, steps: f.steps, date: f.date });
+        }
+      }
+      haptic(10);
+      s.close();
+    } catch (err) { console.error(err); }
+  };
+  $('[data-save]', el).onclick = doSave;
+  $$('[data-x]', el).forEach(b => b.onclick = async () => {
+    const x = b.dataset.x;
+    if (x === 'focus') { s.close(); window.gaam.go('focus', { taskId: task.id }); }
+    if (x === 'move' || x === 'copy') {
+      const d = await pickDate(task.date, { title: t(x === 'move' ? 'moveTo' : 'copyTo') });
+      if (!d) return;
+      if (x === 'move') { const from = task.date; await S.moveTask(task, d); toast(t('moved', { d: fmtDate(d, { day: 'numeric', month: 'long' }) }), { action: t('undo'), onAction: () => S.moveTask(task, from) }); }
+      else { await S.copyTask(task, d); toast(t('copied', { d: fmtDate(d, { day: 'numeric', month: 'long' }) })); }
+      s.close();
+    }
+    if (x === 'del') {
+      if (task.seriesId) {
+        const scope = await choose({ title: t('seriesQDel'), options: [{ label: t('onlyThis'), value: 'one' }, { label: t('thisAndFuture'), value: 'all', cls: 'danger' }] });
+        if (!scope) return;
+        if (scope === 'all') { await S.deleteSeriesFrom(task); s.close(); toast(t('deleted')); return; }
+      }
+      await S.deleteTask(task);
+      s.close();
+      toast(t('deleted'), { action: t('undo'), onAction: () => S.restoreTask(task) });
+    }
+  });
+}
+
+// ---------- evening planning ritual ----------
+export async function openRitual(target) {
+  const from = addDays(target, -1);
+  const tk = today();
+  const prev = (await S.getDay(from));
+  const open = prev.filter(x => !x.done);
+  const doneN = prev.filter(x => x.done).length;
+  const moveSet = new Set(open.filter(x => !x.seriesId).map(x => x.id));
+  const fromNote = await S.getDayNote(from);
+  const note = await S.getDayNote(target);
+  let step = from <= tk ? 0 : 1;
+  const steps = 4;
+  const s = sheet({ title: t('ritualTitle'), full: true, body: '<div class="ritual"></div>', foot: `<button class="btn" data-back>${esc(t('back'))}</button><button class="btn pri" data-next>${esc(t('next'))}</button>` });
+  const box = $('.ritual', s.el);
+  const draw = async () => {
+    const head = `<div class="stepno">${esc(t('ritualStep', { a: num(step + 1), b: num(steps) }))}</div><div class="dotsbar">${Array.from({ length: steps }, (_, i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
+    $('[data-back]', s.el).style.visibility = step === 0 ? 'hidden' : '';
+    $('[data-next]', s.el).textContent = step === steps - 1 ? t('finish') : t('next');
+    if (step === 0) {
+      box.innerHTML = head + `<h2>${esc(t('r1Title'))}</h2><p class="sub">${esc(t('r1Sub', { d: num(doneN) }))}</p>
+        ${open.length ? open.map(x => `<button class="pick" data-mv="${esc(x.id)}" aria-pressed="${moveSet.has(x.id)}"><span class="box">${icon('check', 'xs')}</span><span dir="${dirOf(x.title)}">${esc(x.title)}</span>${x.seriesId ? icon('repeat', 'xs') : ''}</button>`).join('') : `<div class="empty">${icon('sparkle')}${esc(t('nothingLeft'))}</div>`}
+        <div class="field"><label for="rWin">${esc(t('r1Win'))}</label><input id="rWin" class="inp" dir="auto" placeholder="${esc(t('r1WinPh'))}" value="${esc(fromNote.win || '')}"></div>`;
+      $$('[data-mv]', box).forEach(b => b.onclick = () => { const id = b.dataset.mv; moveSet.has(id) ? moveSet.delete(id) : moveSet.add(id); b.setAttribute('aria-pressed', String(moveSet.has(id))); haptic(5); });
+    } else if (step === 1) {
+      const list = await S.getDay(target);
+      box.innerHTML = head + `<h2>${esc(t('r2Title'))}</h2><p class="sub">${esc(t('r2Sub'))} — ${esc(fmtDate(target))}</p>
+        <form class="row" id="rAdd"><input class="inp grow" id="rIn" dir="auto" placeholder="${esc(t('quickAddPh'))}" aria-label="${esc(t('quickAdd'))}" autofocus><button class="btn pri sm" aria-label="${esc(t('addTask'))}">${icon('plus', 's')}</button></form>
+        <div id="rPrev" class="preview" hidden style="margin-top:6px"></div>
+        <ul class="list" style="margin-top:12px">${S.sortTasks(list, S.prefs.sort).map(x => `<li class="pick" style="cursor:default"><span dir="${dirOf(x.title)}">${esc(x.title)}</span>${x.est ? `<small class="tag">${esc(fmtDurShort(x.est))}</small>` : ''}${x.prio ? `<small class="tag p${x.prio}">${esc(prioName(x.prio))}</small>` : ''}</li>`).join('')}</ul>`;
+      const inp = $('#rIn', box), pv = $('#rPrev', box);
+      inp.oninput = () => { const p = parseQuick(inp.value); if (!inp.value.trim()) { pv.hidden = true; return; } pv.hidden = false; pv.innerHTML = `<small>${esc(t('willSaveAs'))}</small><span class="pt" dir="${dirOf(p.title)}">${esc(p.title)}</span><div class="tags">${p.prio ? `<span class="tag p${p.prio}">${esc(prioName(p.prio))}</span>` : ''}${p.rem ? `<span class="tag">${esc(fmtTime(p.rem))}</span>` : ''}${p.est ? `<span class="tag">${esc(fmtDur(p.est))}</span>` : ''}</div>`; };
+      $('#rAdd', box).onsubmit = async e => {
+        e.preventDefault(); const p = parseQuick(inp.value.trim()); if (!p.title) return;
+        await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, est: p.est, mit: false, date: target, repeat: p.repeat, cal: cal() });
+        haptic(8); await draw(); $('#rIn', box)?.focus();
+      };
+      setTimeout(() => $('#rIn', box)?.focus(), 50);
+    } else if (step === 2) {
+      const list = S.sortTasks((await S.getDay(target)).filter(x => !x.done), 'auto');
+      box.innerHTML = head + `<h2>${esc(t('r3Title'))}</h2><p class="sub">${esc(t('r3Sub'))}</p>
+        ${list.length ? list.map(x => `<button class="pick" data-m="${esc(x.id)}" aria-pressed="${!!x.mit}"><span class="box">${icon('star', 'xs')}</span><span dir="${dirOf(x.title)}">${esc(x.title)}</span></button>`).join('') : `<div class="empty">${esc(t('emptyDay'))}</div>`}`;
+      $$('[data-m]', box).forEach(b => b.onclick = async () => {
+        const tsk = list.find(x => x.id === b.dataset.m);
+        if (!tsk.mit && list.filter(x => x.mit).length >= 3) { toast(t('top3Full'), { type: 'err' }); haptic(30); return; }
+        tsk.mit = !tsk.mit; b.setAttribute('aria-pressed', String(tsk.mit)); haptic(6);
+        await S.updateTask(tsk, { mit: tsk.mit });
+      });
+    } else {
+      box.innerHTML = head + `<h2>${esc(t('r4Title'))}</h2><p class="sub">${esc(t('r4Sub'))}</p>
+        <div class="field"><label for="rInt">${esc(t('intention'))}</label><textarea id="rInt" class="inp" dir="auto" placeholder="${esc(t('intentionPh'))}">${esc(note.intention || '')}</textarea></div>
+        <div class="field"><label for="rStart">${esc(t('startAt'))}</label><input type="time" id="rStart" class="inp" dir="ltr" value="${esc(note.startAt || '')}"></div>`;
+    }
+  };
+  const persistStep = async () => {
+    if (step === 0) {
+      const win = $('#rWin', box)?.value.trim();
+      if (win !== (fromNote.win || '')) { fromNote.win = win; await S.saveDayNote(fromNote); }
+      for (const x of open) if (moveSet.has(x.id)) await S.moveTask(x, target);
+      open.splice(0, open.length, ...open.filter(x => !moveSet.has(x.id)));
+      moveSet.clear();
+    }
+    if (step === 3) {
+      note.intention = $('#rInt', box).value.trim(); note.startAt = $('#rStart', box).value || '';
+      await S.saveDayNote(note);
+    }
+  };
+  $('[data-next]', s.el).onclick = async () => {
+    await persistStep();
+    if (step === steps - 1) { s.close(); confetti(); chime('big'); toast(t('ritualDone'), { ms: 4500 }); view.day = target; window.gaam.render(); return; }
+    step++; await draw(); box.parentElement.scrollTop = 0;
+  };
+  $('[data-back]', s.el).onclick = async () => { await persistStep(); step = Math.max(0, step - 1); await draw(); };
+  draw();
+}

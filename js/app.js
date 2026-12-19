@@ -1,0 +1,163 @@
+// App shell: boot, theme, routing, live refresh, save-error banner, reminders, service worker.
+import * as S from './store.js';
+import { setLang, setDigits, setCalendar, t, getLang, num } from './i18n.js';
+import { setDayStart, today } from './dates.js';
+import { $, $$, esc, icon, toast, chime, haptic, closeAllSheets } from './ui.js';
+import { renderToday, unmountQuickAdd, view as todayView, openRitual } from './today.js';
+import { renderCalendar } from './calendar.js';
+import { renderHabits } from './habits.js';
+import { renderFocus, tick, paintClock, loadTimer, isRunning, setPendingTask } from './focus.js';
+import { renderStats } from './stats.js';
+import { openSettings, openSync, onboarding, syncLabel } from './settings.js';
+import * as Sync from './sync.js';
+import { startReminders } from './reminders.js';
+
+const app = $('#app');
+const ROUTES = { today: renderToday, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, stats: renderStats };
+let route = 'today';
+let installEvt = null;
+let rendering = false, again = false;
+
+function applyTheme() {
+  const p = S.prefs, r = document.documentElement;
+  setLang(p.lang); setDigits(p.digits); setCalendar(p.cal); setDayStart(p.dayStart);
+  r.lang = p.lang; r.dir = p.lang === 'fa' ? 'rtl' : 'ltr';
+  const dark = p.mode === 'dark' || p.mode === 'black' || (p.mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  r.dataset.scheme = dark ? 'dark' : 'light';
+  if (p.mode === 'black') r.setAttribute('data-black', ''); else r.removeAttribute('data-black');
+  r.dataset.palette = p.palette; r.dataset.fs = p.fontSize;
+  requestAnimationFrame(() => { const bg = getComputedStyle(document.body).backgroundColor; $('meta[name=theme-color]')?.setAttribute('content', bg); });
+  document.title = t('appName');
+  try { localStorage.setItem('gaamTheme', JSON.stringify({ lang: p.lang, scheme: r.dataset.scheme, palette: p.palette, fs: p.fontSize, black: p.mode === 'black' })); } catch {}
+  drawNav();
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); });
+
+function drawNav() {
+  const nav = $('nav.tabs');
+  nav.setAttribute('aria-label', t('mainNav'));
+  const items = [['today', 'home', 'navToday'], ['calendar', 'calendar', 'navCalendar'], ['habits', 'leaf', 'navHabits'], ['focus', 'hourglass', 'navFocus'], ['stats', 'chart', 'navStats']];
+  nav.innerHTML = `<div class="in">${items.map(([r, ic, l]) => `<a href="#${r}" data-r="${r}" ${route === r ? 'aria-current="page"' : ''}><span class="pill">${icon(ic)}</span>${esc(t(l))}${r === 'focus' && isRunning() ? '<span class="badge" aria-hidden="true"></span>' : ''}</a>`).join('')}</div>`;
+}
+
+function syncDot() {
+  const st = Sync.state;
+  const cls = { synced: 'ok', syncing: 'busy', connecting: 'busy', error: 'err', offline: 'off', signedout: 'off', local: 'local' }[st.status] || 'local';
+  return `<button class="iconbtn" data-sync aria-label="${esc(t('syncStatus', { s: syncLabel(st) + (st.pending ? ' · ' + t('syncPending', { n: num(st.pending) }) : '') }))}">${icon('cloud')}<span class="dot ${cls}"></span></button>`;
+}
+
+async function render() {
+  if (rendering) { again = true; return; }
+  rendering = true;
+  try {
+    const y = scrollY;
+    const keepFocus = document.activeElement?.id;
+    if (route !== 'today') unmountQuickAdd();
+    await ROUTES[route](app, { syncDot: syncDot() });
+    drawNav();
+    if (keepFocus) document.getElementById(keepFocus)?.focus?.({ preventScroll: true });
+    if (Math.abs(scrollY - y) > 2) scrollTo(0, y);
+  } catch (e) { console.error(e); }
+  finally {
+    rendering = false;
+    if (again) { again = false; render(); }
+  }
+}
+
+function go(r, opts = {}) {
+  if (!ROUTES[r]) r = 'today';
+  if (opts.taskId) setPendingTask(opts.taskId);
+  if (r === route && !opts.taskId) { if (r === 'today' && todayView.day !== today()) { todayView.day = today(); render(); } return; }
+  route = r;
+  if (location.hash !== '#' + r) history.replaceState(history.state, '', '#' + r);
+  scrollTo(0, 0);
+  haptic(5);
+  render();
+}
+
+// debounce renders caused by data changes (local or live from another device/tab)
+let rt = null;
+const soon = () => { clearTimeout(rt); rt = setTimeout(render, 60); };
+
+// save failures must never be silent
+let bannerOn = false;
+function saveErrorBanner(msg) {
+  if (bannerOn) return; bannerOn = true;
+  const b = document.createElement('div');
+  b.className = 'banner'; b.setAttribute('role', 'alert');
+  b.innerHTML = `${icon('alert', 's')}<span style="flex:1">${esc(msg)}</span><button>${esc(t('close'))}</button>`;
+  app.parentElement.insertBefore(b, app);
+  b.querySelector('button').onclick = () => { b.remove(); bannerOn = false; };
+  toast(msg, { type: 'err', ms: 8000 });
+}
+
+function inAppAlert(d) {
+  $$('.alertpop').forEach(x => x.remove());
+  const el = document.createElement('div');
+  el.className = 'alertpop'; el.setAttribute('role', 'alert');
+  el.innerHTML = `<div class="ic">${icon('bell')}</div><span><small>${esc(t('reminderNow'))}</small><b dir="auto">${esc(d.title)}</b></span><button class="iconbtn" aria-label="${esc(t('close'))}">${icon('x', 's')}</button>`;
+  document.body.appendChild(el);
+  chime('alarm'); haptic(300);
+  el.querySelector('button').onclick = () => el.remove();
+  setTimeout(() => el.remove(), 30000);
+}
+
+async function boot() {
+  try { await S.init(); }
+  catch (e) { applyTheme(); app.innerHTML = `<div class="banner">${icon('alert', 's')}<span>${esc(t('dbFailed'))}</span></div>`; return; }
+  applyTheme();
+  await loadTimer();
+  window.gaam = {
+    render, go, openSettings, inAppAlert,
+    applyPrefs: async p => { Object.assign(S.prefs, p); applyTheme(); },
+    canInstall: () => !!installEvt,
+    install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; },
+  };
+  route = (location.hash || '#today').slice(1);
+  if (!ROUTES[route]) route = 'today';
+  S.on('change', soon);
+  S.on('prefs', () => { applyTheme(); soon(); });
+  S.on('sync', () => { const b = $('[data-sync]'); if (b) b.outerHTML = syncDot(); });
+  S.on('saveError', e => saveErrorBanner(t('saveFailed') + (e?.name === 'QuotaExceededError' ? ' (' + t('storageFull') + ')' : '')));
+  document.addEventListener('click', e => {
+    const a = e.target.closest('nav.tabs a'); if (a) { e.preventDefault(); go(a.dataset.r); return; }
+    if (e.target.closest('[data-sync]')) openSync();
+  });
+  addEventListener('hashchange', () => { const r = location.hash.slice(1); if (ROUTES[r] && r !== route) go(r); });
+  // logical-day rollover & focus timer
+  let lastDay = today();
+  setInterval(() => {
+    tick(); paintClock();
+    const d = today();
+    if (d !== lastDay) { if (todayView.day === lastDay) todayView.day = d; lastDay = d; render(); }
+  }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); render(); } });
+  await render();
+  if (!S.prefs.onboarded) onboarding(evening => { applyTheme(); render(); if (evening) openRitual(nextDay()); });
+  Sync.startSync();
+  startReminders(inAppAlert);
+  registerSW();
+}
+const nextDay = () => { const k = today(); const [y, m, d] = k.split('-').map(Number); const x = new Date(y, m - 1, d + 1, 12); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+
+let wantReload = false;
+function registerSW() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw?.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          toast(t('updateReady'), { action: t('reload'), ms: 15000, onAction: () => { wantReload = true; nw.postMessage('skipWaiting'); } });
+        }
+      });
+    });
+  }).catch(() => {});
+  // reload only when the user accepted an update (never on the very first install)
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (wantReload) { wantReload = false; location.reload(); } });
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.open) go(e.data.open); });
+}
+
+boot();

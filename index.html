@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-scheme="light" data-palette="lagoon">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>گام · Gaam</title>
+<meta name="description" content="Gaam — a calm daily planner: Top 3, routines, habits, focus timer, healthy gamification. Persian & English, works offline.">
+<meta name="theme-color" content="#f4f6f5">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Gaam">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/vazirmatn-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/vazirmatn-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<script>
+  // apply saved theme before first paint (avoids a white flash in dark mode)
+  try { var c = JSON.parse(localStorage.getItem('gaamTheme') || 'null'); if (c) { var r = document.documentElement; r.lang = c.lang; r.dir = c.lang === 'fa' ? 'rtl' : 'ltr'; r.dataset.scheme = c.scheme; r.dataset.palette = c.palette; r.dataset.fs = c.fs; if (c.black) r.setAttribute('data-black', ''); } } catch (e) {}
+</script>
+</head>
+<body>
+<main id="app" aria-live="off"></main>
+<nav class="tabs"></nav>
+<noscript>This app needs JavaScript. · این برنامه به جاوااسکریپت نیاز دارد.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
