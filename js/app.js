@@ -53,8 +53,12 @@ async function render() {
     const y = scrollY;
     const keepFocus = document.activeElement?.id;
     if (route !== 'today') unmountQuickAdd();
+    const before = snapRects();
     await ROUTES[route](app, { syncDot: syncDot() });
     drawNav();
+    const sec = app.querySelector('.view');
+    if (lastRoute !== route) { sec?.classList.add('enter'); lastRoute = route; }
+    else flip(before);
     if (keepFocus) document.getElementById(keepFocus)?.focus?.({ preventScroll: true });
     if (Math.abs(scrollY - y) > 2) scrollTo(0, y);
   } catch (e) { console.error(e); }
@@ -64,12 +68,31 @@ async function render() {
   }
 }
 
+// FLIP: items that moved (completed, reordered, synced) glide to their new place instead of jumping
+let lastRoute = null;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+function snapRects() {
+  const m = new Map();
+  if (reduced.matches) return m;
+  for (const e of app.querySelectorAll('[data-id]')) m.set(e.dataset.id, e.getBoundingClientRect().top);
+  return m;
+}
+function flip(before) {
+  if (!before.size) return;
+  for (const e of app.querySelectorAll('[data-id]')) {
+    const top = before.get(e.dataset.id);
+    if (top == null) { e.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); continue; }
+    const dy = top - e.getBoundingClientRect().top;
+    if (Math.abs(dy) > 2) e.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+}
+
 function go(r, opts = {}) {
   if (!ROUTES[r]) r = 'today';
   if (opts.taskId) setPendingTask(opts.taskId);
-  if (r === route && !opts.taskId) { if (r === 'today' && todayView.day !== today()) { todayView.day = today(); render(); } return; }
+  if (r === route && !opts.taskId) { if (opts.force) { render(); return; } if (r === 'today' && todayView.day !== today()) { todayView.day = today(); render(); } return; }
   route = r;
-  if (location.hash !== '#' + r) history.replaceState(history.state, '', '#' + r);
+  if (location.hash !== '#' + r) try { history.replaceState(history.state, '', '#' + r); } catch {}
   scrollTo(0, 0);
   haptic(5);
   render();
@@ -77,7 +100,9 @@ function go(r, opts = {}) {
 
 // debounce renders caused by data changes (local or live from another device/tab)
 let rt = null;
-const soon = () => { clearTimeout(rt); rt = setTimeout(render, 60); };
+let holdUntil = 0;
+const soon = () => { clearTimeout(rt); rt = setTimeout(render, Math.max(60, holdUntil - Date.now())); };
+const hold = ms => { holdUntil = Date.now() + ms; };
 
 // save failures must never be silent
 let bannerOn = false;
@@ -108,7 +133,7 @@ async function boot() {
   applyTheme();
   await loadTimer();
   window.gaam = {
-    render, go, openSettings, inAppAlert,
+    render, go, openSettings, inAppAlert, hold,
     applyPrefs: async p => { Object.assign(S.prefs, p); applyTheme(); },
     canInstall: () => !!installEvt,
     install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; },

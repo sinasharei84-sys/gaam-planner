@@ -1,7 +1,7 @@
 // Today view: progress ring, Top 3, tasks with drag reorder, habits strip, quick add, editor, evening ritual.
 import * as S from './store.js';
 import { t, num, fmtDate, fmtTime, fmtDur, fmtDurShort, dayNum, dirOf, getLang, cal } from './i18n.js';
-import { today, addDays, weekday, diffDays } from './dates.js';
+import { today, addDays, weekday, diffDays, calParts } from './dates.js';
 import { $, $$, esc, icon, sheet, choose, pickDate, toast, haptic, chime, confetti, xpFly, weekdayOrder } from './ui.js';
 import { parseQuick } from './quickadd.js';
 
@@ -27,9 +27,8 @@ export async function renderToday(el, { syncDot }) {
   const my = ++renderToken;
   const k = view.day || today();
   const tk = today();
-  const [tasks, note, stats, habits, logs] = await Promise.all([
-    S.getDay(k), S.getDayNote(k), S.allStats(),
-    S.habits(), S.logsRange(k, k),
+  const [tasks, note, stats, habits, logs, overdue] = await Promise.all([
+    S.getDay(k), S.getDayNote(k), S.allStats(), S.habits(), S.logsRange(k, k), k === tk ? S.overdue(tk) : [],
   ]);
   if (my !== renderToken) return;
   const st = stats.find(s => s.id === k) || await S.recomputeDay(k);
@@ -46,37 +45,44 @@ export async function renderToday(el, { syncDot }) {
   await Promise.all(tasks.map(async x => tracked.set(x.id, await S.trackedFor(x.id))));
   if (my !== renderToken) return;
 
-  // week strip
   const order = weekdayOrder();
   const wStart = addDays(k, -order.indexOf(weekday(k)));
   const week = Array.from({ length: 7 }, (_, i) => addDays(wStart, i));
   const fa = getLang() === 'fa';
 
-  // message (goal-gradient & positive framing)
+  // one short, honest, positive line (goal-gradient, fresh-start effect)
   let msg = t('msgStart'), win = false;
-  if (st.mitTotal && st.mitDone === st.mitTotal && st.mitTotal >= 1 && top3.length === 0) { msg = t('msgTop3Done'); win = true; }
+  if (k === tk && st.xp === 0) {
+    if (calParts(k, cal()).d === 1) msg = t('msgFreshMonth');
+    else if (weekday(k) === (S.prefs.weekStart ?? 6)) msg = t('msgFreshWeek');
+  }
+  if (st.mitTotal && st.mitDone === st.mitTotal && top3.length === 0) { msg = t('msgTop3Done'); win = true; }
   if (st.raw >= cap) { msg = t('msgCap'); win = true; }
   else if (st.xp >= goal) { msg = t('msgGoal'); win = true; }
   else if (st.xp >= goal * 0.6) msg = t('msgClose', { n: num(goal - st.xp) });
-  else if (st.xp > 0) msg = t('msgGoing');
+  else if (st.xp > 0 && !win) msg = t('msgGoing');
+  if (future) msg = t('futureLocked');
 
-  // overcommitment check (planning fallacy)
+  // planning fallacy check
   const openMin = sorted.reduce((s, x) => s + (x.est || 15), 0);
   const recent = stats.filter(s => s.id < tk && s.id >= addDays(tk, -14) && s.total);
   const rate = recent.length >= 3 ? Math.round(100 * recent.reduce((a, s) => a + s.done, 0) / recent.reduce((a, s) => a + s.total, 0)) : null;
   const over = k >= tk && openMin > 8 * 60;
 
-  const P = 2 * Math.PI * 46;
+  const P = 2 * Math.PI * 40;
   const frac = Math.min(1, st.xp / goal);
   const frac2 = Math.min(1, Math.max(0, (st.xp - goal) / goal));
   const showPlan = (k === tk && new Date().getHours() >= 17) || k === addDays(tk, 1);
   const hDue = habits.filter(h => S.habitDue(h, k) && !(h.created && k < h.created));
+  let swipeTip = false; try { swipeTip = !localStorage.getItem('gaamSwiped') && tasks.length > 0; } catch {}
+  const hTot = hDue.length, hDone = hDue.filter(h => (logs.find(l => l.habitId === h.id)?.v || 0) >= (h.type === 'count' ? h.target || 1 : 1)).length;
 
   el.innerHTML = `
   <section class="view today" aria-labelledby="dayTitle">
     <header class="top">
-      <div class="hello"><small>${esc(greeting())}${S.prefs.name ? '، '.replace('،', fa ? '،' : ',') + esc(S.prefs.name) : ''} · ${esc(fmtDate(k, { day: 'numeric', month: 'long' }))}</small>
-      <h1 id="dayTitle">${esc(dayTitle(k))}</h1></div>
+      <div class="hello"><small>${esc(greeting())}${S.prefs.name ? (fa ? '، ' : ', ') + esc(S.prefs.name) : ''} · ${esc(fmtDate(k, { day: 'numeric', month: 'long' }))}</small>
+      <h1 id="dayTitle">${esc(dayTitle(k))}${k !== tk ? ` <button class="pill-today" data-act="today" aria-label="${esc(t('backToToday'))}">${icon('undo', 'xs')}${esc(t('today'))}</button>` : ''}</h1></div>
+      <button class="iconbtn" data-act="search" aria-label="${esc(t('search'))}">${icon('search')}</button>
       ${syncDot}
       <button class="iconbtn" data-act="settings" aria-label="${esc(t('settings'))}">${icon('gear')}</button>
     </header>
@@ -89,21 +95,28 @@ export async function renderToday(el, { syncDot }) {
       }).join('')}</div>
       <button class="iconbtn" data-act="wnext" aria-label="${esc(t('nextDay'))}">${icon(fa ? 'left' : 'right', 's')}</button>
     </div>
-    ${k !== tk ? `<div class="notice info">${icon('info', 's')}<span style="flex:1">${esc(future ? t('futureLocked') : t('pastDay'))}</span><button class="chipbtn" data-act="today">${esc(t('goToday'))}</button></div>` : ''}
+
     <div class="card hero">
       <div class="ring" role="img" aria-label="${esc(t('dailyXp') + ': ' + num(st.xp) + ' / ' + num(goal))}">
-        <svg viewBox="0 0 108 108"><circle class="bgc" cx="54" cy="54" r="46"/><circle class="fg" cx="54" cy="54" r="46" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/>${frac2 > 0 ? `<circle class="fg2" cx="54" cy="54" r="46" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac2)}"/>` : ''}</svg>
+        <svg viewBox="0 0 96 96"><circle class="bgc" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/>${frac2 > 0 ? `<circle class="fg2" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac2)}"/>` : ''}</svg>
         <div class="lbl"><div><b class="num">${num(st.xp)}</b><small>/ ${num(goal)} ${esc(t('xp'))}</small></div></div>
       </div>
       <div class="kpis">
-        <div class="kpi"><div class="ic acc">${icon('check', 's')}</div><div><span>${esc(t('tasksDone'))}</span><b class="num">${num(st.done)} / ${num(st.total)}</b></div></div>
+        <div class="kpi"><div class="ic acc">${icon('check', 's')}</div><div><span>${esc(t('tasksDone'))}</span><b class="num">${num(st.done)}/${num(st.total)}</b></div></div>
         <div class="kpi"><div class="ic">${icon('hourglass', 's')}</div><div><span>${esc(t('focusMin'))}</span><b class="num">${esc(fmtDurShort(st.focusMin))}</b></div></div>
         <div class="kpi"><div class="ic fire">${icon('flame', 's')}</div><div><span>${esc(t('streak'))}</span><b class="num">${num(streak.cur)} ${esc(t('days'))}</b></div></div>
       </div>
+      <p class="nudge${win ? ' win' : ''}">${icon(win ? 'sparkle' : future ? 'info' : 'target', 's')}<span>${esc(msg)}</span></p>
     </div>
-    <p class="nudge${win ? ' win' : ''}">${icon(win ? 'sparkle' : 'target', 's')}<span>${esc(msg)}</span></p>
+
+    ${hTot ? `<div class="sec tight"><h2>${icon('leaf', 's')} ${esc(t('habitsToday'))} <span class="cnt num">${num(hDone)}/${num(hTot)}</span></h2><button class="chipbtn" data-act="habits">${esc(t('allHabits'))}</button></div>
+      <div class="hstrip">${hDue.map(h => habitChip(h, logs, k, future)).join('')}</div>` : ''}
+
     ${over ? `<div class="notice">${icon('alert', 's')}<span>${esc(rate != null ? t('overcommit', { p: fmtDur(openMin), r: num(rate) }) : t('overcommitNew', { p: fmtDur(openMin) }))}</span></div>` : ''}
     ${note.intention || note.startAt ? `<div class="card intent"><small>${esc(t('intention'))}</small><span dir="auto">${esc(note.intention || '')}</span>${note.startAt ? ` <span class="tag acc">${icon('clock', 'xs')} ${esc(fmtTime(note.startAt))}</span>` : ''}</div>` : ''}
+
+    ${overdue.length ? `<details class="card overdue"><summary>${icon('clock', 's')}<span>${esc(t('overdueTitle', { n: num(overdue.length) }))}</span><button class="chipbtn on" data-act="rescue">${esc(t('rescueAll'))}</button>${icon('down', 's chev2')}</summary>
+      <ul class="list" data-list="over">${overdue.map(x => taskRow(x, 0, false, true)).join('')}</ul></details>` : ''}
 
     <div class="sec"><h2>${icon('star', 's')} ${esc(t('top3'))} <span class="cnt num">${num(st.mitDone)}/${num(Math.max(st.mitTotal, 3))}</span></h2></div>
     ${top3.length ? `<ul class="list" data-list="mit">${top3.map(x => taskRow(x, tracked.get(x.id), future)).join('')}</ul>` : `<p class="hint">${esc(st.mitDone ? t('msgTop3Done') : t('emptyTop3'))}</p>`}
@@ -112,22 +125,21 @@ export async function renderToday(el, { syncDot }) {
       <button class="chipbtn${S.prefs.sort === 'manual' ? ' on' : ''}" data-act="sort" aria-label="${esc(t('sortToggle'))}: ${esc(t(S.prefs.sort === 'manual' ? 'sortManual' : 'sortAuto'))}">${icon('sort', 'xs')} ${esc(t(S.prefs.sort === 'manual' ? 'sortManual' : 'sortAuto'))}</button></div>
     ${rest.length ? `<ul class="list" data-list="rest">${rest.map(x => taskRow(x, tracked.get(x.id), future)).join('')}</ul>`
       : (!tasks.length ? `<div class="empty">${icon('leaf')}${esc(t('emptyDay'))}</div>` : '')}
+    ${swipeTip ? `<p class="hint swipetip">${icon('info', 'xs')} ${esc(t('swipeTip'))}</p>` : ''}
 
     ${done.length ? `<details class="donebox"${done.length <= 3 ? ' open' : ''}><summary class="sec"><h2>${icon('right', 's chev')} ${esc(t('completed'))} <span class="cnt num">${num(done.length)}</span></h2></summary>
       <ul class="list">${done.map(x => taskRow(x, tracked.get(x.id), future)).join('')}</ul></details>` : ''}
 
-    ${hDue.length ? `<div class="sec"><h2>${icon('leaf', 's')} ${esc(t('habitsToday'))} <span class="cnt num">${num(st.habitsDone)}/${num(st.habitsDue)}</span></h2></div>
-      <div class="hstrip">${hDue.map(h => habitChip(h, logs, k, future)).join('')}</div>` : ''}
-
-    ${showPlan ? `<button class="cta" data-act="plan">${icon('moonstar')}<span><b>${esc(t(k === tk ? 'planTomorrow' : 'planToday'))}</b><small>${esc(t('r4Sub').split('.')[0])}.</small></span>${icon(fa ? 'left' : 'right')}</button>` : ''}
+    ${showPlan ? `<button class="cta" data-act="plan">${icon('moonstar')}<span><b>${esc(t(k === tk ? 'planTomorrow' : 'planToday'))}</b><small>${esc(t('ctaSub'))}</small></span>${icon(fa ? 'left' : 'right')}</button>` : ''}
   </section>`;
 
-  bind(el, k, { tasks, top3, rest, future, habits: hDue, logs });
+  bind(el, k, { tasks: [...tasks, ...overdue], top3, rest, overdue, future, habits: hDue, logs });
   mountQuickAdd(k);
 }
 
-function taskRow(x, tracked, future) {
+function taskRow(x, tracked, future, showDate = false) {
   const meta = [];
+  if (showDate) meta.push(`<span class="late">${icon('calendar', 'xs')}${esc(fmtDate(x.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>`);
   if (x.rem) meta.push(`<span>${icon('bell', 'xs')}${esc(fmtTime(x.rem))}</span>`);
   if (x.est || tracked) meta.push(`<span>${icon('hourglass', 'xs')}${tracked ? esc(fmtDurShort(tracked)) + (x.est ? ' / ' : '') : ''}${x.est ? esc(fmtDurShort(x.est)) : ''}</span>`);
   if (x.seriesId) meta.push(`<span>${icon('repeat', 'xs')}</span>`);
@@ -136,10 +148,13 @@ function taskRow(x, tracked, future) {
   const cls = ['task', x.prio ? 'p' + x.prio : '', x.done ? 'done' : '', x.mit ? 'mit' : ''].join(' ');
   const lockFuture = future && !x.done;
   return `<li class="${cls}" data-id="${esc(x.id)}">
+    <div class="swbg" aria-hidden="true"><span class="a-next">${icon('move', 's')}<b>${esc(t('swipeNext'))}</b></span><span class="a-del"><b>${esc(t('delete'))}</b>${icon('trash', 's')}</span></div>
+    <div class="tin">
     <button class="chk" data-act="toggle" ${lockFuture ? 'disabled' : ''} aria-label="${esc(lockFuture ? t('cannotFuture') : t(x.done ? 'uncompleteTask' : 'completeTask', { t: x.title }))}" aria-pressed="${x.done}"><span><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>
     <div class="tb" data-act="open" role="button" tabindex="0" aria-label="${esc(t('openTask', { t: x.title }))}"><span class="tt" dir="${dirOf(x.title)}">${esc(x.title)}</span>${meta.length ? `<span class="meta">${meta.join('')}</span>` : ''}</div>
-    ${x.done ? '' : `<button class="star" data-act="mit" aria-pressed="${!!x.mit}" aria-label="${esc(t('isTop3Long'))}">${icon('star', 's')}</button>
+    ${x.done || showDate ? '' : `<button class="star" data-act="mit" aria-pressed="${!!x.mit}" aria-label="${esc(t('isTop3Long'))}">${icon('star', 's')}</button>
     <span class="grip" role="button" tabindex="0" aria-label="${esc(t('dragHandle', { t: x.title }))}" aria-keyshortcuts="ArrowUp ArrowDown">${icon('grip', 's')}</span>`}
+    </div>
   </li>`;
 }
 
@@ -149,13 +164,15 @@ function habitChip(h, logs, k, future) {
   const f = Math.min(1, v / target);
   const C = 2 * Math.PI * 15;
   const label = h.type === 'count' ? t('plusOne', { t: h.name }) : t('toggleHabit', { t: h.name, d: t('today') });
-  return `<button class="hchip" data-habit="${esc(h.id)}" ${future ? 'disabled' : ''} aria-label="${esc(label)} (${num(v)}/${num(target)})" style="--hc:${esc(h.color || 'var(--acc)')}">
-    <span class="hring${f >= 1 ? ' full' : ''}"><svg viewBox="0 0 36 36"><circle class="b" cx="18" cy="18" r="15"/><circle class="f" cx="18" cy="18" r="15" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - f)}"/></svg><span class="c">${f >= 1 ? icon('check', 'xs') : h.type === 'count' ? num(v) : ''}</span></span>
+  return `<button class="hchip${f >= 1 ? ' full' : ''}" data-habit="${esc(h.id)}" ${future ? 'disabled' : ''} aria-pressed="${f >= 1}" aria-label="${esc(label)} (${num(v)}/${num(target)})" style="--hc:${esc(h.color || 'var(--acc)')}">
+    <span class="hring"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="b" cx="18" cy="18" r="15"/><circle class="f" cx="18" cy="18" r="15" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - f)}"/></svg><span class="c">${f >= 1 ? icon('check', 'xs') : h.type === 'count' ? num(v) : ''}</span></span>
     <span class="n" dir="${dirOf(h.name)}">${esc(h.name)}${h.type === 'count' ? `<small>${num(v)}/${num(target)} ${esc(h.unit || '')}</small>` : ''}</span></button>`;
 }
 
+let suppressClick = false;
 function bind(el, k, ctx) {
   el.onclick = async e => {
+    if (suppressClick) { e.preventDefault(); return; }
     const b = e.target.closest('[data-act],[data-day],[data-habit]');
     if (!b) return;
     if (b.dataset.day) { view.day = b.dataset.day; haptic(5); return window.gaam.render(); }
@@ -165,18 +182,32 @@ function bind(el, k, ctx) {
     const task = li && ctx.tasks.find(x => x.id === li.dataset.id);
     switch (act) {
       case 'settings': return window.gaam.openSettings();
+      case 'habits': return window.gaam.go('habits');
+      case 'search': return (await import('./search.js')).openSearch();
       case 'wprev': view.day = addDays(k, -1); return window.gaam.render();
       case 'wnext': view.day = addDays(k, 1); return window.gaam.render();
-      case 'today': view.day = today(); return window.gaam.render();
+      case 'today': view.day = today(); haptic(8); return window.gaam.render();
       case 'sort': await S.savePrefs({ sort: S.prefs.sort === 'manual' ? 'auto' : 'manual' }); return;
       case 'plan': return openRitual(k === today() ? addDays(k, 1) : k);
+      case 'rescue': {
+        e.preventDefault();
+        const back = ctx.overdue.map(x => [x, x.date]);
+        await S.moveMany(back.map(([x]) => [x, today()]));
+        haptic(15); toast(t('moved', { d: t('today') }), { action: t('undo'), onAction: () => S.moveMany(back) });
+        return;
+      }
       case 'toggle': return toggle(task, li);
       case 'open': return openEditor(task);
       case 'mit': return toggleMit(task, ctx);
     }
   };
+  for (const x of ctx.overdue) x._from = x.date;
   el.onkeydown = e => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tb')) { e.preventDefault(); e.target.click(); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && e.target.matches('.tb')) {
+      const task = ctx.tasks.find(x => x.id === e.target.closest('.task').dataset.id);
+      if (task) { e.preventDefault(); removeTask(task); }
+    }
     if (e.target.matches('.grip') && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       const li = e.target.closest('.task'); const listEl = li.parentElement;
@@ -188,6 +219,7 @@ function bind(el, k, ctx) {
     }
   };
   $$('.grip', el).forEach(g => g.addEventListener('pointerdown', e => startDrag(e, g, ctx)));
+  attachSwipe($('section.today', el), ctx);
   // horizontal swipe on the week strip changes week
   const wk = $('.week', el);
   let sx = null;
@@ -198,6 +230,70 @@ function bind(el, k, ctx) {
     const dir = (dx < 0 ? 1 : -1) * (getLang() === 'fa' ? -1 : 1);
     view.day = addDays(k, 7 * dir); window.gaam.render();
   });
+}
+
+// ---------- swipe actions: left = delete, right = move to the next day (both with Undo) ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function attachSwipe(el, ctx) {
+  let s = null;
+  el.addEventListener('pointerdown', e => {
+    if (e.button > 0 || e.target.closest('.grip')) { s = null; return; }
+    const tin = e.target.closest('.task .tin'); if (!tin) { s = null; return; }
+    s = { tin, li: tin.parentElement, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, dx: 0, armed: false };
+  });
+  el.addEventListener('pointermove', e => {
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (!s.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }
+      if (Math.abs(dx) < 14) return;
+      s.on = true; s.li.classList.add('swiping');
+      try { s.tin.setPointerCapture(e.pointerId); } catch {}
+    }
+    let d = dx;
+    if (s.li.classList.contains('done') && d > 0) d *= 0.2; // done tasks: delete only
+    s.dx = d;
+    s.tin.style.transform = `translateX(${d}px)`;
+    const armed = Math.abs(d) > Math.min(110, s.li.offsetWidth * 0.3);
+    if (armed !== s.armed) { s.armed = armed; s.li.classList.toggle('armed', armed); if (armed) haptic(12); }
+    s.li.classList.toggle('to-del', d < 0); s.li.classList.toggle('to-next', d > 0);
+  });
+  const end = async e => {
+    if (!s || e.pointerId !== s.id) return;
+    const st = s; s = null;
+    if (!st.on) return;
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 80);
+    const task = ctx.tasks.find(x => x.id === st.li.dataset.id);
+    if (st.armed && task) {
+      try { localStorage.setItem('gaamSwiped', '1'); } catch {}
+      const w = st.li.offsetWidth;
+      st.tin.style.transition = 'transform .2s ease-in';
+      st.tin.style.transform = `translateX(${st.dx < 0 ? -w : w}px)`;
+      st.li.style.height = st.li.offsetHeight + 'px';
+      await sleep(170);
+      st.li.classList.add('collapse');
+      await sleep(180);
+      if (st.dx < 0) removeTask(task);
+      else {
+        const from = task.date;
+        const to = from < today() ? today() : addDays(from, 1);
+        await S.moveTask(task, to);
+        toast(t('moved', { d: dayTitle(to) }), { action: t('undo'), onAction: () => S.moveTask(task, from) });
+      }
+    } else {
+      st.tin.style.transition = 'transform .28s cubic-bezier(.2,.8,.2,1)';
+      st.tin.style.transform = '';
+      setTimeout(() => { st.tin.style.transition = ''; st.li.classList.remove('swiping', 'armed', 'to-del', 'to-next'); }, 290);
+    }
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+export async function removeTask(task) {
+  haptic(20);
+  await S.deleteTask(task);
+  toast(t('deleted'), { action: t('undo'), onAction: () => S.restoreTask(task) });
 }
 
 async function manualReorder(list, id, to, refocus) {
@@ -258,6 +354,7 @@ async function toggle(task, li) {
   if (!task.done && !S.canComplete(task.date)) { toast(t('cannotFuture'), { type: 'err' }); return; }
   const before = (await S.statsRange(task.date, task.date))[0];
   li.classList.toggle('done'); li.classList.add('pop');
+  window.gaam.hold?.(task.done ? 250 : 650);
   haptic(task.done ? 8 : 18);
   try { await S.toggleDone(task); } catch { return; }
   const after = (await S.statsRange(task.date, task.date))[0];
@@ -303,25 +400,30 @@ async function tapHabit(b, ctx, k) {
 }
 
 // ---------- quick add ----------
-let qaEl = null;
+let qaEl = null, qaDay = null, qaLang = null, qaUpd = null;
+// The quick-add bar is created once and kept across re-renders, so the phone keyboard stays open
+// while adding several tasks in a row and live sync never wipes what you are typing.
 function mountQuickAdd(k) {
+  qaDay = k;
+  if (qaEl && document.body.contains(qaEl) && qaLang === getLang()) { qaUpd?.(); return; }
   qaEl?.remove();
+  qaLang = getLang();
   qaEl = document.createElement('div');
   qaEl.className = 'qa';
   qaEl.innerHTML = `<div class="preview" hidden aria-live="polite"></div>
   <form autocomplete="off"><button type="button" class="iconbtn" data-help aria-label="${esc(t('quickAddHelp'))}">${icon('help', 's')}</button>
   <label class="sr" for="qaInput">${esc(t('quickAdd'))}</label>
-  <input id="qaInput" enterkeyhint="done" placeholder="${esc(t('quickAddPh'))}" dir="auto" maxlength="300">
+  <input id="qaInput" enterkeyhint="send" placeholder="${esc(t('quickAddPh'))}" dir="auto" maxlength="300" autocomplete="off" autocorrect="on">
   <button class="add" type="submit" aria-label="${esc(t('addTask'))}">${icon('plus')}</button></form>`;
   document.body.appendChild(qaEl);
   const input = $('input', qaEl), pv = $('.preview', qaEl), form = $('form', qaEl);
-  const draft = sessionStorage.getItem('qaDraft'); if (draft) input.value = draft;
+  let draft = null; try { draft = sessionStorage.getItem('qaDraft'); } catch {} if (draft) input.value = draft;
   const upd = () => {
-    sessionStorage.setItem('qaDraft', input.value);
+    try { sessionStorage.setItem('qaDraft', input.value); } catch {}
     const v = input.value.trim();
     if (!v) { pv.hidden = true; return; }
     const p = parseQuick(v);
-    const date = p.day != null ? addDays(today(), p.day) : k;
+    const date = p.day != null ? addDays(today(), p.day) : qaDay;
     const tags = [];
     if (p.prio) tags.push(`<span class="tag p${p.prio}">${esc(t('prio'))}: ${esc(prioName(p.prio))}</span>`);
     if (p.rem) tags.push(`<span class="tag">${icon('bell', 'xs')} ${esc(fmtTime(p.rem))}</span>`);
@@ -333,22 +435,23 @@ function mountQuickAdd(k) {
     pv.hidden = false;
   };
   input.addEventListener('input', upd);
+  qaUpd = upd;
   upd();
   form.onsubmit = async e => {
     e.preventDefault();
     const v = input.value.trim(); if (!v) return;
     const p = parseQuick(v);
     if (!p.title) { toast(t('titleRequired'), { type: 'err' }); return; }
-    const date = p.day != null ? addDays(today(), p.day) : k;
+    const date = p.day != null ? addDays(today(), p.day) : qaDay;
     if (p.mit) {
       const day = await S.getDay(date);
       if (day.filter(x => x.mit && !x.done).length >= 3) { p.mit = false; toast(t('top3Full')); }
     }
-    input.value = ''; sessionStorage.removeItem('qaDraft'); pv.hidden = true;
+    input.value = ''; try { sessionStorage.removeItem('qaDraft'); } catch {} pv.hidden = true;
     haptic(10);
     try {
       await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, est: p.est, mit: p.mit, date, repeat: p.repeat, cal: cal() });
-      if (date !== k) toast(t('moved', { d: fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) }));
+      if (date !== qaDay) toast(t('moved', { d: fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) }));
     } catch { input.value = v; }
     input.focus();
   };
@@ -370,6 +473,7 @@ export async function openEditor(task, { date } = {}) {
   const fa = getLang() === 'fa';
   const s = sheet({
     title: t(isNew ? 'newTask' : 'editTask'), full: true,
+    actions: isNew ? '' : `<button class="iconbtn danger" data-x="del" aria-label="${esc(t('deleteTask'))}">${icon('trash')}</button>`,
     body: `<form id="ed" novalidate>
       <label class="sr" for="edTitle">${esc(t('title'))}</label>
       <input id="edTitle" class="inp big" dir="auto" value="${esc(f.title)}" placeholder="${esc(t('title'))}" ${isNew ? 'autofocus' : ''} maxlength="300">

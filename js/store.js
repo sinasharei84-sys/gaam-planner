@@ -195,6 +195,20 @@ export async function getRange(from, to) {
   return (await idb.range('tasks', 'date', from, to)).filter(t => !t.deleted);
 }
 export const getTask = id => idb.get('tasks', id);
+// Unfinished one-off tasks from the last 30 days (routines are not carried over: a missed routine is just missed)
+export async function overdue(k) {
+  const list = await getRange(addDays(k, -30), addDays(k, -1));
+  return list.filter(t => !t.done && !t.seriesId).sort((a, b) => a.date.localeCompare(b.date) || (a.order ?? 0) - (b.order ?? 0));
+}
+// Full-text search over all tasks (title, notes, steps). Arabic/Persian letter variants are normalised.
+const norm = s => String(s || '').toLowerCase().replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064B-\u065F\u200c]/g, '').replace(/[۰-۹]/g, d => d.charCodeAt(0) - 1776);
+export async function searchTasks(q, limit = 60) {
+  const n = norm(q).trim(); if (!n) return [];
+  const words = n.split(/\s+/);
+  const all = await idb.all('tasks');
+  const hit = all.filter(t => !t.deleted && words.every(w => norm(t.title + ' ' + (t.notes || '') + ' ' + (t.steps || []).map(x => x.t).join(' ')).includes(w)));
+  return hit.sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
+}
 
 export function sortTasks(list, mode) {
   const a = [...list];
@@ -257,6 +271,20 @@ export async function moveTask(t, k) {
   if (t.date > today() && t.done) { t.done = false; t.doneAt = null; }
   await save('tasks', t);
   return t;
+}
+// Batch move: pairs of [task, targetDay]; one write, one re-render.
+export async function moveMany(pairs) {
+  const top = {}, out = [];
+  for (const [t, k] of pairs) {
+    if (!k || t.date === k) continue;
+    if (!(k in top)) top[k] = (await getDay(k)).reduce((m, x) => Math.max(m, x.order ?? 0), 0);
+    top[k] += 10; t.order = top[k];
+    t._prevDate = t.date; t.date = k;
+    if (t.seriesId) t.custom = true;
+    if (t.date > today() && t.done) { t.done = false; t.doneAt = null; }
+    out.push(t);
+  }
+  if (out.length) await save('tasks', out);
 }
 export async function copyTask(t, k) {
   const day = await getDay(k);

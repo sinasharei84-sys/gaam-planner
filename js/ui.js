@@ -42,6 +42,8 @@ const P = {
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   coffee: '<path d="M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 1v3M10 1v3M14 1v3"/>',
   moonstar: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
 };
 export const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;
 
@@ -65,9 +67,11 @@ export function chime(kind = 'done') {
 }
 
 // ---------- toasts ----------
-export function toast(msg, { action, onAction, type = '', ms = 3200 } = {}) {
+export function toast(msg, { action, onAction, type = '', ms = action ? 5000 : 3200 } = {}) {
   let box = $('.toasts');
   if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+  // a newer message replaces an identical older one instead of stacking
+  for (const o of box.children) if (o.firstChild?.textContent === msg) o.remove();
   const el = document.createElement('div');
   el.className = 'toast ' + type; el.setAttribute('role', type === 'err' ? 'alert' : 'status');
   el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action)}</button>` : ''}`;
@@ -75,7 +79,7 @@ export function toast(msg, { action, onAction, type = '', ms = 3200 } = {}) {
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
   if (action) el.querySelector('button').onclick = () => { kill(); onAction?.(); };
   setTimeout(kill, ms);
-  while (box.children.length > 3) box.firstChild.remove();
+  while (box.children.length > 2) box.firstChild.remove();
 }
 
 // ---------- sheets ----------
@@ -86,21 +90,21 @@ addEventListener('popstate', () => {
   const top = stack[stack.length - 1];
   if (top) { popping = true; top.close(); popping = false; }
 });
-export function sheet({ title = '', body = '', foot = '', full = false, onClose, label } = {}) {
+export function sheet({ title = '', body = '', foot = '', full = false, onClose, label, actions = '' } = {}) {
   const scrim = document.createElement('div'); scrim.className = 'scrim';
   const el = document.createElement('div');
   el.className = 'sheet' + (full ? ' full' : '');
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', label || title);
-  el.innerHTML = `<div class="grab" aria-hidden="true"></div><header><h3>${esc(title)}</h3><button class="iconbtn" data-close aria-label="${esc(t('close'))}">${icon('x')}</button></header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
+  el.innerHTML = `<div class="grab" aria-hidden="true"></div><header><h3>${esc(title)}</h3>${actions}<button class="iconbtn" data-close aria-label="${esc(t('close'))}">${icon('x')}</button></header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
   document.body.append(scrim, el);
   const prevFocus = document.activeElement;
-  let closed = false;
+  let closed = false, pushed = false;
   const api = {
     el, body: $('.body', el),
     close(result) {
       if (closed) return; closed = true;
       const i = stack.indexOf(api); if (i >= 0) stack.splice(i, 1);
-      if (!popping) { ignorePops++; try { history.back(); } catch { ignorePops--; } }
+      if (!popping && pushed) { ignorePops++; try { history.back(); } catch { ignorePops--; } }
       el.classList.add('closing'); scrim.classList.add('closing');
       setTimeout(() => { el.remove(); scrim.remove(); }, 220);
       onClose?.(result);
@@ -109,7 +113,7 @@ export function sheet({ title = '', body = '', foot = '', full = false, onClose,
     setTitle(s) { $('header h3', el).textContent = s; },
   };
   stack.push(api);
-  history.pushState({ sheet: stack.length }, '');
+  try { history.pushState({ sheet: stack.length }, ''); pushed = true; } catch {}
   scrim.onclick = () => api.close();
   el.querySelector('[data-close]').onclick = () => api.close();
   el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); api.close(); } });

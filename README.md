@@ -4,6 +4,8 @@ A calm, bilingual (فارسی / English) daily planner that installs on your pho
 
 **Main features:** Top 3 (Ivy Lee method), routines (daily / chosen weekdays / weekly / monthly, Jalali-aware), habits (yes/no and countable with +1), a focus timer linked to tasks, an evening planning ritual, honest stats, light/dark/black modes with 7 color themes, and points that reward real work.
 
+**Quick gestures:** swipe a task left to delete it, right to move it to the next day (both can be undone). In the editor, the trash icon at the top deletes; on a keyboard, focus a task and press Delete. Unfinished tasks from earlier days are collected in one card with *Move all to today*. Search (🔍) finds any task across all your years. In the calendar, tap a day to see its tasks, tap it again to open it; the small *Today* pill jumps back.
+
 ## Install on your phone
 The app has to be served over HTTPS (GitHub Pages works and is free):
 1. Push this folder to a GitHub repository → Settings → Pages → Deploy from branch `main`, folder `/ (root)`.
