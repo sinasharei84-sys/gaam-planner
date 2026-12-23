@@ -25,9 +25,14 @@ const RULES = [
   { key: 'day', re: new RegExp(B + '(پس[‌ ]?فردا|day after tomorrow)' + E, 'i'), val: () => 2 },
   { key: 'day', re: new RegExp(B + '(فردا|tomorrow|tmr)' + E, 'i'), val: () => 1 },
   { key: 'day', re: new RegExp(B + '(امروز|today)' + E, 'i'), val: () => 0 },
-  { key: 'repeat', re: new RegExp(B + '(هر[‌ ]?روز|every ?day|daily)' + E, 'i'), val: () => ({ freq: 'daily', interval: 1 }) },
-  { key: 'repeat', re: new RegExp(B + '(هر[‌ ]?هفته|every ?week|weekly)' + E, 'i'), val: () => ({ freq: 'weekly', interval: 1 }) },
-  { key: 'repeat', re: new RegExp(B + '(هر[‌ ]?ماه|every ?month|monthly)' + E, 'i'), val: () => ({ freq: 'monthly', interval: 1 }) },
+  { key: 'repeat', re: new RegExp(B + '(هر[‌ ]?روز|every ?day)' + E, 'i'), val: () => ({ freq: 'daily', interval: 1 }) },
+  { key: 'repeat', re: new RegExp(B + '(هر[‌ ]?هفته|every ?week)' + E, 'i'), val: () => ({ freq: 'weekly', interval: 1 }) },
+  { key: 'repeat', re: new RegExp(B + '(هر[‌ ]?ماه|every ?month)' + E, 'i'), val: () => ({ freq: 'monthly', interval: 1 }) },
+  // A bare "daily / weekly / monthly" repeats only as the last word ("Pay rent monthly");
+  // at the start it is part of the title ("Weekly review").
+  { key: 'repeat', re: /(\S\s+)daily\s*$/i, val: () => ({ freq: 'daily', interval: 1 }) },
+  { key: 'repeat', re: /(\S\s+)weekly\s*$/i, val: () => ({ freq: 'weekly', interval: 1 }) },
+  { key: 'repeat', re: /(\S\s+)monthly\s*$/i, val: () => ({ freq: 'monthly', interval: 1 }) },
 ];
 
 export function parseQuick(text) {

@@ -57,6 +57,9 @@ async function type(cdp, text) {
   await sleep(400);
 }
 
+// Is the page still drawing frames? (visibility + requestAnimationFrame ticks in 600 ms)
+const alive = cdp => cdp.ev(`const s = performance.now(); let n = 0; await Promise.race([new Promise(r => { (function f() { n++; if (performance.now() - s < 600) requestAnimationFrame(f); else r(); })(); }), new Promise(r => setTimeout(r, 1500))]); return document.visibilityState + ' raf=' + n;`);
+const kb = () => { try { return sh('adb shell dumpsys input_method | grep -m1 -o "mInputShown=[a-z]*"'); } catch { return '?'; } };
 const back = () => sh('adb shell input keyevent 4');
 const resumed = () => { try { return sh('adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"'); } catch { return ''; } };
 
@@ -98,8 +101,19 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   check('notification shown', notif.includes('Gaam test'), notif.replace(/\s+/g, ' ').slice(0, 160));
 
   // Persian, dark.
+  const a1 = await alive(cdp);
+  check('page keeps drawing after returning from another screen', / raf=([6-9]|\d\d)/.test(a1) && a1.startsWith('visible'), a1);
   await cdp.ev(`const S = await import('./js/store.js'); await S.savePrefs({ lang: 'fa', mode: 'dark' });`); await sleep(1500);
+  console.log('DIAG scheme after prefs:', await cdp.ev(`return document.documentElement.dataset.scheme + ' ' + document.documentElement.lang`), await alive(cdp));
   shot('app-fa-dark');
+  // Leave with Home and come back the way a person does, then check again.
+  sh('adb shell input keyevent 3'); await sleep(1500);
+  sh(`adb shell monkey -p ${PKG} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || adb shell am start -n ${PKG}/.MainActivity`); await sleep(2000);
+  const a2 = await alive(cdp);
+  check('page draws after Home and reopen', / raf=([6-9]|\d\d)/.test(a2) && a2.startsWith('visible'), a2);
+  await cdp.ev(`document.querySelector('nav.tabs a[data-r=habits]').click()`, true); await sleep(1200);
+  shot('after-home-habits');
+  await cdp.ev(`document.querySelector('nav.tabs a[data-r=today]').click()`, true); await sleep(800);
   sh(`adb shell am start -W -n ${PKG}/.WidgetPreview`); await sleep(1500);
   shot('widget-fa-dark');
   sh(`adb shell am start -W -n ${PKG}/.MainActivity`); await sleep(1200);
@@ -129,7 +143,7 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   try { cdp.close(); } catch { }
   cdp = await connect();
   const focused = await cdp.ev(`return document.activeElement?.id || ''`);
-  check('widget + opens quick add', focused === 'qaInput', focused);
+  check('widget + opens quick add', focused === 'qaInput', focused + ' keyboard ' + kb() + ' ' + await alive(cdp));
   shot('quick-add');
 
   const errs = errors;
