@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(bg);
+        web.setVerticalScrollBarEnabled(false);   // no scrollbar line at the side
+        web.setHorizontalScrollBarEnabled(false);
         setContentView(web);
 
         WebSettings s = web.getSettings();
