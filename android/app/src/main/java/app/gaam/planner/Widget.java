@@ -91,6 +91,13 @@ public class Widget extends AppWidgetProvider {
     }
 
     static void render(Context c, AppWidgetManager m, int id) {
+        Bundle o = m.getAppWidgetOptions(id);
+        int minW = o != null ? o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) : 250;
+        try { m.updateAppWidget(id, build(c, minW)); } catch (Exception ignored) { }
+    }
+
+    /** The widget's views for the current data; minW is the widget width in dp. */
+    static RemoteViews build(Context c, int minW) {
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
         JSONObject w = data(c);
         boolean sysDark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -176,8 +183,6 @@ public class Widget extends AppWidgetProvider {
         rv.setContentDescription(R.id.ring, pctTxt);
 
         // Narrow widget (resized to 2 cells): ring only.
-        Bundle o = m.getAppWidgetOptions(id);
-        int minW = o != null ? o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) : 250;
         rv.setViewVisibility(R.id.info, minW < 170 ? View.GONE : View.VISIBLE);
 
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -185,7 +190,7 @@ public class Widget extends AppWidgetProvider {
         Intent add = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("action", "add");
         rv.setOnClickPendingIntent(R.id.add, PendingIntent.getActivity(c, 2, add, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
 
-        try { m.updateAppWidget(id, rv); } catch (Exception ignored) { }
+        return rv;
     }
 
     /** Progress ring drawn as a bitmap: track, arc, a small dot at the 80% "successful day" mark, % in the middle. */

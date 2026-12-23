@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -50,6 +51,8 @@ public class MainActivity extends Activity {
         int bg = p.getInt("barColor", Color.rgb(244, 246, 245));
         getWindow().getDecorView().setBackgroundColor(bg);
 
+        // Test builds only: lets the CI emulator test drive the page through the DevTools protocol.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(bg);
         setContentView(web);
