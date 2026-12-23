@@ -5,9 +5,10 @@ import { today, addDays } from './dates.js';
 import { $, $$, esc, icon, sheet, toast, choose, shareOrDownload, haptic, closeAllSheets } from './ui.js';
 import * as Sync from './sync.js';
 import { notifPermission, askNotif, notify, buildIcs } from './reminders.js';
+import { isApp, A } from './native.js';
 import { idb } from './db.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const PALETTES = [['lagoon', '#0e9488'], ['indigo', '#4f46e5'], ['ocean', '#1c7ed6'], ['forest', '#2b8a3e'], ['sunset', '#e8590c'], ['rose', '#d6336c'], ['graphite', '#343a40']];
 
 const seg = (name, val, opts) => `<div class="seg" role="group" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(val) === String(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -41,14 +42,13 @@ export function openSettings() {
         <select id="stDay" class="inp">${Array.from({ length: 13 }, (_, h) => `<option value="${h}" ${p.dayStart === h ? 'selected' : ''}>${num(String(h).padStart(2, '0') + ':00')}</option>`).join('')}</select></div>
       <div class="setrow"><label for="stWeek" style="flex:1">${esc(t('weekStart'))}</label>
         <select id="stWeek" class="inp">${[6, 0, 1].map(d => `<option value="${d}" ${p.weekStart === d ? 'selected' : ''}>${esc(t('wdLong')[d])}</option>`).join('')}</select></div>
-      <div class="setrow"><label for="stGoal" style="flex:1">${esc(t('dailyGoal'))}</label><input id="stGoal" type="number" min="20" max="1000" step="10" class="inp" value="${p.goal}"></div>
       <div class="setrow"><span style="flex:1">${esc(t('defaultSort'))}</span>${seg('sort', p.sort, [['auto', t('sortAuto')], ['manual', t('sortManual')]])}</div>
     </div>
 
     <div class="gtitle">${esc(t('reminders'))}</div>
     <div class="group" style="padding:12px 14px">
-      <p class="hint" style="margin:0 0 10px">${esc(t('notifNote'))}</p>
-      <div class="setrow"><span id="nStat">${esc(t('notifStatus', { s: nLabel() }))}</span><button class="btn sm" data-x="notif">${icon('bell', 's')} ${esc(t('notifOn'))}</button></div>
+      <p class="hint" style="margin:0 0 10px">${esc(t(isApp ? 'notifNoteApp' : 'notifNote'))}</p>
+      <div class="setrow"><span id="nStat">${esc(isApp ? t('notifAllow') : t('notifStatus', { s: nLabel() }))}</span><button class="btn sm" data-x="notif">${icon('bell', 's')} ${esc(t('notifOn'))}</button></div>
       <div class="setrow"><span>${esc(t('testNotif'))}</span><button class="btn sm" data-x="test">${icon('bell', 's')}</button></div>
       <div class="setrow"><span>${esc(t('icsExport'))}<small>${esc(t('icsDays'))}</small></span><button class="btn sm pri" data-x="ics" aria-label="${esc(t('icsExport'))}">${icon('calendar', 's')} .ics</button></div>
     </div>
@@ -65,12 +65,13 @@ export function openSettings() {
     </div>
 
     <div class="gtitle">${esc(t('scoring'))}</div>
-    <div class="group" style="padding:12px 14px"><ul style="margin:0;padding-inline-start:18px;font-size:.9em;color:var(--ink2)">${t('scoringText').map(x => `<li style="margin:4px 0">${esc(x.replace('{c}', num(S.dailyCap())))}</li>`).join('')}</ul></div>
+    <div class="group" style="padding:12px 14px"><ul style="margin:0;padding-inline-start:18px;font-size:.9em;color:var(--ink2)">${t('scoringText').map(x => `<li style="margin:4px 0">${esc(x)}</li>`).join('')}</ul></div>
 
     <div class="gtitle">${esc(t('about'))}</div>
-    <div class="group" style="padding:12px 14px"><p style="margin:0 0 8px"><b>${esc(t('install'))}</b></p><p class="hint" style="margin:0 0 10px">${esc(t('installSteps'))}</p>
+    ${isApp ? '' : `<div class="group" style="padding:12px 14px"><p style="margin:0 0 8px"><b>${esc(t('install'))}</b></p><p class="hint" style="margin:0 0 10px">${esc(t('installSteps'))}</p>
       ${window.gaam.canInstall() ? `<button class="btn pri block" data-x="install">${esc(t('installBtn'))}</button>` : ''}
-      <p class="hint" style="margin:10px 0 0">${esc(t('appName'))} · ${esc(t('version', { v: num(VERSION) }))}</p></div>
+      <p class="hint" style="margin:10px 0 0">${esc(t('appName'))} · ${esc(t('version', { v: num(VERSION) }))}</p></div>`}
+    ${isApp ? `<div class="group" style="padding:12px 14px"><p class="hint" style="margin:0">${esc(t('appName'))} · Android · ${esc(t('version', { v: num(A.version?.() || VERSION) }))}</p></div>` : ''}
   `});
   const el = s.el;
   const upd = async ch => { await S.savePrefs(ch); };
@@ -86,7 +87,6 @@ export function openSettings() {
   $('#stName', el).onchange = e => upd({ name: e.target.value.trim() });
   $('#stDay', el).onchange = e => upd({ dayStart: +e.target.value });
   $('#stWeek', el).onchange = e => upd({ weekStart: +e.target.value });
-  $('#stGoal', el).onchange = async e => { await upd({ goal: Math.max(20, Math.min(1000, parseInt(e.target.value, 10) || 150)) }); await S.rebuildStats(); };
   const syncLine = () => { const st = Sync.state; $('#syncLine', el).textContent = syncLabel(st) + (st.pending ? ' · ' + t('syncPending', { n: num(st.pending) }) : '') + (st.email ? ' · ' + st.email : ''); };
   syncLine();
   const off = S.on('sync', syncLine);
@@ -96,6 +96,8 @@ export function openSettings() {
   $('#restoreFile', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreFlow(f); };
   $$('[data-x]', el).forEach(b => b.onclick = async () => {
     const x = b.dataset.x;
+    if (x === 'notif' && isApp) { A.requestNotif?.(); return; }
+    if (x === 'test' && isApp) { A.testNotif?.(t('reminderNow'), t('reminderBody', { t: t('appName') })); toast(t('testSoon')); return; }
     if (x === 'notif') { const r = await askNotif(); $('#nStat', el).textContent = t('notifStatus', { s: nLabel(r) }); }
     if (x === 'test') { const ok = await notify(t('reminderNow'), t('reminderBody', { t: t('appName') }), 'test'); window.gaam.inAppAlert({ title: t('appName'), kind: 'test' }); if (!ok) toast(t('notifStatus', { s: nLabel() })); }
     if (x === 'ics') { const ics = await buildIcs(60); await shareOrDownload('gaam-reminders.ics', ics, 'text/calendar'); toast(t('icsDone'), { ms: 5000 }); }
@@ -211,7 +213,7 @@ export function onboarding(done) {
   const el = document.createElement('div');
   el.className = 'onb'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
   document.body.appendChild(el);
-  const st = { lang: S.prefs.lang, name: '', dayStart: 4, goal: 150 };
+  const st = { lang: S.prefs.lang, name: '', dayStart: 4 };
   let finished = false;
   const draw = () => {
     el.setAttribute('aria-label', t('welcome'));
@@ -221,16 +223,15 @@ export function onboarding(done) {
       <div class="langpick" role="group" aria-label="${esc(t('language'))}"><button data-l="fa" aria-pressed="${st.lang === 'fa'}">فارسی</button><button data-l="en" aria-pressed="${st.lang === 'en'}">English</button></div>
       <div class="field"><label for="obN">${esc(t('obName'))}</label><input id="obN" class="inp" dir="auto" value="${esc(st.name)}"></div>
       <div class="field"><label for="obD">${esc(t('obDay'))} <span class="rangeval" id="obDv">${num(String(st.dayStart).padStart(2, '0') + ':00')}</span></label><input type="range" class="range" id="obD" min="0" max="10" value="${st.dayStart}"><p class="hint">${esc(t('dayStartHint'))}</p></div>
-      <div class="field"><label for="obG">${esc(t('obGoal'))}: <span class="rangeval" id="obGv">${num(st.goal)} ${esc(t('xp'))}</span></label><input type="range" class="range" id="obG" min="40" max="400" step="10" value="${st.goal}"><p class="hint">${esc(t('obGoalHint'))}</p></div>
+      <div class="field"><span class="lbl">${esc(t('scoring'))}</span><div class="obtiers">${[1, 2, 3].map(n => `<span class="t${n}"><b>${esc(t('t' + n))}</b><small><bdi dir="ltr">${esc(t('ptsN', { n: num(S.TIER_PTS[n]) }))}</bdi></small></span>`).join('')}</div><p class="hint">${esc(t('obGoalHint'))}</p></div>
       <button class="btn pri block" id="obGo" style="margin-top:10px">${icon('moonstar', 's')} ${esc(new Date().getHours() >= 15 ? t('letsGo') : t('startNow'))}</button>
     </div>`;
     $$('[data-l]', el).forEach(b => b.onclick = async () => { st.name = $('#obN', el).value; st.lang = b.dataset.l; await window.gaam.applyPrefs({ ...S.prefs, lang: st.lang }); draw(); });
     $('#obN', el).oninput = e => { st.name = e.target.value; };
     $('#obD', el).oninput = e => { st.dayStart = +e.target.value; $('#obDv', el).textContent = num(String(st.dayStart).padStart(2, '0') + ':00'); };
-    $('#obG', el).oninput = e => { st.goal = +e.target.value; $('#obGv', el).textContent = num(st.goal) + ' ' + t('xp'); };
     $('#obGo', el).onclick = async () => {
       finished = true;
-      await S.savePrefs({ lang: st.lang, name: st.name.trim(), dayStart: st.dayStart, goal: st.goal, onboarded: true, weekStart: st.lang === 'fa' ? 6 : 1, cal: 'auto' });
+      await S.savePrefs({ lang: st.lang, name: st.name.trim(), dayStart: st.dayStart, onboarded: true, weekStart: st.lang === 'fa' ? 6 : 1, cal: 'auto' });
       el.remove(); done?.(new Date().getHours() >= 15);
     };
   };

@@ -34,11 +34,11 @@ async function complete(natural) {
     const min = natural ? tm.durSec / 60 : elapsedSecOf(tm) / 60;
     if (min >= 1) {
       await S.addFocus(tm.taskId, tm.start, min);
-      const x = S.focusXp(min);
+      const x = fmtDur(min);
       if (natural) {
         chime('alarm'); haptic(200); confetti();
-        toast(t('focusDone', { x: num(x) }), { ms: 5000, action: t('breakTime'), onAction: () => startTimer({ mode: 'break', min: tm.plannedMin >= 50 ? 10 : 5 }) });
-        notify(t('focus'), t('focusDone', { x: num(x) }), 'focus');
+        toast(t('focusDone', { x }), { ms: 5000, action: t('breakTime'), onAction: () => startTimer({ mode: 'break', min: tm.plannedMin >= 50 ? 10 : 5 }) });
+        notify(t('focus'), t('focusDone', { x }), 'focus');
       } else toast(t('saved') + ' · ' + fmtDur(min));
     } else if (!natural) toast(t('minFocus'));
   } else if (natural) {

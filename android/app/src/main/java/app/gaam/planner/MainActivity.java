@@ -1,0 +1,257 @@
+package app.gaam.planner;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Hosts the Gaam web app (bundled in assets/www) in a WebView served from a secure https origin,
+ * so IndexedDB, ES modules and fetch behave exactly as in the browser version.
+ */
+public class MainActivity extends Activity {
+    static final String HOST = "appassets.androidplatform.net";
+    static final String START = "https://" + HOST + "/www/index.html";
+    static final int REQ_FILE = 11, REQ_SAVE = 12, REQ_NOTIF = 13;
+
+    WebView web;
+    private ValueCallback<Uri[]> fileCb;
+    private String pendingSave;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        SharedPreferences p = Store.prefs(this);
+        int bg = p.getInt("barColor", Color.rgb(244, 246, 245));
+        getWindow().getDecorView().setBackgroundColor(bg);
+
+        web = new WebView(this);
+        web.setBackgroundColor(bg);
+        setContentView(web);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setTextZoom(100);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+
+        web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
+        web.addJavascriptInterface(new Bridge(this), "GaamAndroid");
+
+        if (state != null && web.restoreState(state) != null) return;
+        web.loadUrl(START);
+        handleAction(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAction(intent);
+    }
+
+    /** The widget's + button opens the app straight into the quick-add field. */
+    private void handleAction(Intent intent) {
+        if (intent == null || !"add".equals(intent.getStringExtra("action"))) return;
+        intent.removeExtra("action");
+        web.postDelayed(() -> web.evaluateJavascript(
+                "(function f(n){if(window.gaam&&gaam.quickAdd){gaam.quickAdd()}else if(n<80){setTimeout(function(){f(n+1)},100)}})(0)", null), 150);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    /** Back walks the web app's own history (sheet -> Today -> "press again"); at the first entry it leaves. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    // ---------- called from Bridge (on the UI thread) ----------
+    void saveFile(String name, String mime, String content) {
+        pendingSave = content;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
+        i.putExtra(Intent.EXTRA_TITLE, name);
+        try { startActivityForResult(i, REQ_SAVE); } catch (Exception e) { toast(e.getMessage()); }
+    }
+
+    void setBars(String hex, boolean dark) {
+        int c;
+        try { c = Color.parseColor(hex); } catch (Exception e) { return; }
+        Store.prefs(this).edit().putInt("barColor", c).apply();
+        Window w = getWindow();
+        w.setStatusBarColor(c);
+        w.setNavigationBarColor(c);
+        w.getDecorView().setBackgroundColor(c);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ic = w.getInsetsController();
+            if (ic != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ic.setSystemBarsAppearance(dark ? 0 : mask, mask);
+            }
+        } else {
+            View d = w.getDecorView();
+            int f = d.getSystemUiVisibility();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            d.setSystemUiVisibility(dark ? (f & ~light) : (f | light));
+        }
+    }
+
+    void showKeyboard() {
+        web.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    /** Ask for the notification permission (Android 13+) the first time reminders are set, or when asked. */
+    void requestNotif(boolean explicit) {
+        if (Build.VERSION.SDK_INT < 33) { if (explicit) toast(getString(R.string.notif_on)); return; }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            if (explicit) toast(getString(R.string.notif_on));
+            return;
+        }
+        SharedPreferences p = Store.prefs(this);
+        if (!explicit && p.getBoolean("askedNotif", false)) return;
+        p.edit().putBoolean("askedNotif", true).apply();
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+    }
+
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE) {
+            Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+            if (fileCb != null) fileCb.onReceiveValue(u != null ? new Uri[]{u} : null);
+            fileCb = null;
+        } else if (req == REQ_SAVE) {
+            String content = pendingSave;
+            pendingSave = null;
+            if (res != RESULT_OK || data == null || data.getData() == null || content == null) return;
+            try (OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                os.write(content.getBytes(StandardCharsets.UTF_8));
+                toast(getString(R.string.saved));
+            } catch (Exception e) {
+                toast(e.getMessage());
+            }
+        }
+    }
+
+    // ---------- serving the bundled web app ----------
+    private static final Map<String, String> MIME = new HashMap<>();
+    static {
+        MIME.put("html", "text/html");
+        MIME.put("js", "text/javascript");
+        MIME.put("mjs", "text/javascript");
+        MIME.put("css", "text/css");
+        MIME.put("json", "application/json");
+        MIME.put("webmanifest", "application/manifest+json");
+        MIME.put("png", "image/png");
+        MIME.put("svg", "image/svg+xml");
+        MIME.put("woff2", "font/woff2");
+        MIME.put("txt", "text/plain");
+    }
+
+    private class Client extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            Uri u = req.getUrl();
+            if (!HOST.equals(u.getHost())) return null;
+            String path = u.getPath();
+            if (path == null || path.equals("/") || path.equals("/www/") || path.equals("/www")) path = "/www/index.html";
+            String asset = path.substring(1);
+            String ext = asset.contains(".") ? asset.substring(asset.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "";
+            String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
+            boolean text = mime.startsWith("text/") || mime.contains("json") || mime.contains("svg");
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-cache");
+            try {
+                InputStream in = getAssets().open(asset);
+                return new WebResourceResponse(mime, text ? "utf-8" : null, 200, "OK", headers, in);
+            } catch (Exception e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+            Uri u = req.getUrl();
+            if (HOST.equals(u.getHost())) return false;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+            return true;
+        }
+    }
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+            if (fileCb != null) fileCb.onReceiveValue(null);
+            fileCb = cb;
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            try {
+                startActivityForResult(Intent.createChooser(i, null), REQ_FILE);
+            } catch (Exception e) {
+                fileCb = null;
+                return false;
+            }
+            return true;
+        }
+    }
+}

@@ -9,7 +9,8 @@ export const view = { day: null };
 let root = null;
 let renderToken = 0;
 
-const prioName = p => t(['p0', 'p1', 'p2', 'p3'][p || 0]);
+const tierName = n => t('t' + n);
+const pctTxt = v => num(Math.round(v * 100)) + (getLang() === 'fa' ? '٪' : '%');
 
 function greeting() {
   const h = new Date().getHours();
@@ -34,8 +35,6 @@ export async function renderToday(el, { syncDot }) {
   const st = stats.find(s => s.id === k) || await S.recomputeDay(k);
   const sm = new Map(stats.map(s => [s.id, s]));
   const streak = S.streakInfo(stats);
-  const goal = S.prefs.goal || 150;
-  const cap = S.dailyCap();
   const sorted = S.sortTasks(tasks.filter(x => !x.done), S.prefs.sort);
   const top3 = sorted.filter(x => x.mit);
   const rest = sorted.filter(x => !x.mit);
@@ -50,17 +49,20 @@ export async function renderToday(el, { syncDot }) {
   const week = Array.from({ length: 7 }, (_, i) => addDays(wStart, i));
   const fa = getLang() === 'fa';
 
-  // one short, honest, positive line (goal-gradient, fresh-start effect)
+  // one short, honest, positive line (goal-gradient, fresh start, "eat the frog", self-compassion)
+  const need = Math.max(0, Math.ceil(st.possible * S.SUCCESS - 1e-9) - st.xp);
   let msg = t('msgStart'), win = false;
-  if (k === tk && st.xp === 0) {
-    if (calParts(k, cal()).d === 1) msg = t('msgFreshMonth');
-    else if (weekday(k) === (S.prefs.weekStart ?? 6)) msg = t('msgFreshWeek');
+  if (!st.possible) msg = k >= tk ? t('msgEmptyPlan') : t('msgRest');
+  else if (st.xp === 0) {
+    msg = top3.length ? t('msgFrog') : t('msgStart');
+    if (k === tk && calParts(k, cal()).d === 1) msg = t('msgFreshMonth');
+    else if (k === tk && weekday(k) === (S.prefs.weekStart ?? 6)) msg = t('msgFreshWeek');
   }
-  if (st.mitTotal && st.mitDone === st.mitTotal && top3.length === 0) { msg = t('msgTop3Done'); win = true; }
-  if (st.raw >= cap) { msg = t('msgCap'); win = true; }
-  else if (st.xp >= goal) { msg = t('msgGoal'); win = true; }
-  else if (st.xp >= goal * 0.6) msg = t('msgClose', { n: num(goal - st.xp) });
-  else if (st.xp > 0 && !win) msg = t('msgGoing');
+  else if (st.pct >= 1) { msg = t('msgCap'); win = true; }
+  else if (st.met) { msg = t('msgGoal'); win = true; }
+  else if (st.pct >= 0.6 || need <= 20) msg = t('msgClose', { n: num(need) });
+  else if (st.mitTotal && st.mitDone === st.mitTotal && top3.length === 0) { msg = t('msgTop3Done'); win = true; }
+  else msg = top3.length && !st.mitDone ? t('msgFrog') : t('msgGoing');
   if (future) msg = t('futureLocked');
 
   // planning fallacy check
@@ -70,8 +72,8 @@ export async function renderToday(el, { syncDot }) {
   const over = k >= tk && openMin > 8 * 60;
 
   const P = 2 * Math.PI * 40;
-  const frac = Math.min(1, st.xp / goal);
-  const frac2 = Math.min(1, Math.max(0, (st.xp - goal) / goal));
+  const frac = Math.min(1, st.pct || 0);
+  const mk = 2 * Math.PI * S.SUCCESS; // success marker at 80% of the ring
   const showPlan = (k === tk && new Date().getHours() >= 17) || k === addDays(tk, 1);
   const hDue = habits.filter(h => S.habitDue(h, k) && !(h.created && k < h.created));
   let swipeTip = false; try { swipeTip = !localStorage.getItem('gaamSwiped') && tasks.length > 0; } catch {}
@@ -97,13 +99,13 @@ export async function renderToday(el, { syncDot }) {
     </div>
 
     <div class="card hero">
-      <div class="ring" role="img" aria-label="${esc(t('dailyXp') + ': ' + num(st.xp) + ' / ' + num(goal))}">
-        <svg viewBox="0 0 96 96"><circle class="bgc" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/>${frac2 > 0 ? `<circle class="fg2" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac2)}"/>` : ''}</svg>
-        <div class="lbl"><div><b class="num">${num(st.xp)}</b><small>/ ${num(goal)} ${esc(t('xp'))}</small></div></div>
+      <div class="ring${st.met ? ' met' : ''}" role="img" aria-label="${esc(t('dailyXp') + ': ' + pctTxt(st.pct || 0) + ' — ' + t('ofPts', { a: num(st.xp), b: num(st.possible) }))}">
+        <svg viewBox="0 0 96 96"><circle class="bgc" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/>${st.possible ? `<circle class="mark" cx="${(48 + 40 * Math.cos(mk)).toFixed(2)}" cy="${(48 + 40 * Math.sin(mk)).toFixed(2)}" r="3.2"/>` : ''}</svg>
+        <div class="lbl"><div><b class="num">${st.possible ? pctTxt(st.pct) : '—'}</b><small>${esc(t('ringDone'))}</small></div></div>
       </div>
       <div class="kpis">
-        <div class="kpi"><div class="ic acc">${icon('check', 's')}</div><div><span>${esc(t('tasksDone'))}</span><b class="num">${num(st.done)}/${num(st.total)}</b></div></div>
-        <div class="kpi"><div class="ic">${icon('hourglass', 's')}</div><div><span>${esc(t('focusMin'))}</span><b class="num">${esc(fmtDurShort(st.focusMin))}</b></div></div>
+        <div class="kpi"><div class="ic acc">${icon('sparkle', 's')}</div><div><span>${esc(t('xp'))}</span><b class="num"><bdi dir="ltr">${num(st.xp)}<small> / ${num(st.possible)}</small></bdi></b></div></div>
+        <div class="kpi"><div class="ic">${icon('check', 's')}</div><div><span>${esc(t('tasksDone'))}</span><b class="num">${num(st.done)}/${num(st.total)}</b></div></div>
         <div class="kpi"><div class="ic fire">${icon('flame', 's')}</div><div><span>${esc(t('streak'))}</span><b class="num">${num(streak.cur)} ${esc(t('days'))}</b></div></div>
       </div>
       <p class="nudge${win ? ' win' : ''}">${icon(win ? 'sparkle' : future ? 'info' : 'target', 's')}<span>${esc(msg)}</span></p>
@@ -145,7 +147,9 @@ function taskRow(x, tracked, future, showDate = false) {
   if (x.seriesId) meta.push(`<span>${icon('repeat', 'xs')}</span>`);
   if (x.steps?.length) meta.push(`<span>${icon('check', 'xs')}${num(x.steps.filter(s => s.d).length)}/${num(x.steps.length)}</span>`);
   if (x.notes) meta.push(`<span>${icon('edit', 'xs')}</span>`);
-  const cls = ['task', x.prio ? 'p' + x.prio : '', x.done ? 'done' : '', x.mit ? 'mit' : ''].join(' ');
+  const tier = S.tierOf(x);
+  meta.unshift(`<span class="pts t${tier}" aria-label="${esc(tierName(tier) + ' · ' + t('ptsN', { n: num(S.TIER_PTS[tier]) }))}"><bdi dir="ltr">${esc(t('ptsN', { n: num(S.TIER_PTS[tier]) }))}</bdi></span>`);
+  const cls = ['task', tier === 3 ? 'p1 mit' : tier === 2 ? 'p2' : '', x.done ? 'done' : ''].join(' ');
   const lockFuture = future && !x.done;
   return `<li class="${cls}" data-id="${esc(x.id)}">
     <div class="swbg" aria-hidden="true"><span class="a-next">${icon('move', 's')}<b>${esc(t('swipeNext'))}</b></span><span class="a-del"><b>${esc(t('delete'))}</b>${icon('trash', 's')}</span></div>
@@ -362,8 +366,8 @@ async function toggle(task, li) {
     const gained = (after?.xp || 0) - (before?.xp || 0);
     xpFly(li.querySelector('.chk'), gained);
     chime(task.mit ? 'big' : 'done');
-    const goal = S.prefs.goal || 150;
-    if ((before?.xp || 0) < goal && (after?.xp || 0) >= goal) { confetti(); chime('big'); toast(t('msgGoal')); }
+    if (after?.pct >= 1 && !(before?.pct >= 1)) { confetti(); chime('big'); toast(t('msgCap')); }
+    else if (after?.met && !before?.met) { confetti(); chime('big'); toast(t('msgGoal')); }
     else if (task.mit && after?.mitDone === after?.mitTotal && after.mitTotal >= 1) { confetti(); toast(t('msgTop3Done')); }
     else toast(t('completeTask', { t: task.title }).replace(/:.*/, '') + ' ✓', { action: t('undo'), onAction: () => S.toggleDone(task) });
     checkLevelUp(before, after);
@@ -384,7 +388,7 @@ async function toggleMit(task, ctx) {
     if (count >= 3) { toast(t('top3Full'), { type: 'err' }); haptic(30); return; }
   }
   haptic(8);
-  await S.updateTask(task, { mit: !task.mit });
+  await S.updateTask(task, task.mit ? { mit: false, prio: 2 } : { mit: true, prio: 1 });
 }
 
 async function tapHabit(b, ctx, k) {
@@ -425,10 +429,9 @@ function mountQuickAdd(k) {
     const p = parseQuick(v);
     const date = p.day != null ? addDays(today(), p.day) : qaDay;
     const tags = [];
-    if (p.prio) tags.push(`<span class="tag p${p.prio}">${esc(t('prio'))}: ${esc(prioName(p.prio))}</span>`);
+    if (p.tier) tags.push(`<span class="tag t${p.tier}">${esc(tierName(p.tier))} · <bdi dir="ltr">${esc(t('ptsN', { n: num(S.TIER_PTS[p.tier]) }))}</bdi></span>`);
     if (p.rem) tags.push(`<span class="tag">${icon('bell', 'xs')} ${esc(fmtTime(p.rem))}</span>`);
     if (p.est) tags.push(`<span class="tag">${icon('hourglass', 'xs')} ${esc(fmtDur(p.est))}</span>`);
-    if (p.mit) tags.push(`<span class="tag acc">${icon('star', 'xs')} ${esc(t('top3'))}</span>`);
     if (p.repeat) tags.push(`<span class="tag">${icon('repeat', 'xs')} ${esc(t({ daily: 'rDaily', weekly: 'rWeekly', monthly: 'rMonthly' }[p.repeat.freq]))}</span>`);
     tags.push(`<span class="tag">${icon('calendar', 'xs')} ${esc(dayTitle(date))}${date !== today() && date !== addDays(today(), 1) ? '' : ''}</span>`);
     pv.innerHTML = `<small>${esc(t('willSaveAs'))}</small><span class="pt" dir="${dirOf(p.title)}">${esc(p.title || '…')}</span><div class="tags">${tags.join('')}</div>`;
@@ -445,7 +448,7 @@ function mountQuickAdd(k) {
     const date = p.day != null ? addDays(today(), p.day) : qaDay;
     if (p.mit) {
       const day = await S.getDay(date);
-      if (day.filter(x => x.mit && !x.done).length >= 3) { p.mit = false; toast(t('top3Full')); }
+      if (day.filter(x => x.mit && !x.done).length >= 3) { p.mit = false; p.prio = 2; toast(t('top3Full')); }
     }
     input.value = ''; try { sessionStorage.removeItem('qaDraft'); } catch {} pv.hidden = true;
     haptic(10);
@@ -457,7 +460,7 @@ function mountQuickAdd(k) {
   };
   $('[data-help]', qaEl).onclick = () => {
     sheet({ title: t('qaHelpTitle'), body: `<div style="display:grid;gap:10px">${t('qaHelp').map(([a, b]) => `<div class="row"><code class="tag" dir="ltr" style="min-width:110px;justify-content:center">${esc(a)}</code><span class="grow" style="font-size:.9em">${esc(b)}</span></div>`).join('')}</div>
-      <p class="hint" style="margin-top:14px">"Email!1" → ${esc(getLang() === 'fa' ? 'بدون اولویت (چسبیده به متن)' : 'no priority (attached to a word)')} · "!1 Email" / "Email !1" → ${esc(prioName(1))}</p>` });
+      <p class="hint" style="margin-top:14px">"Email!" → ${esc(tierName(1))} (${esc(getLang() === 'fa' ? 'چسبیده به متن' : 'attached to a word')}) · "Email !" → ${esc(tierName(2))} · "Email !!" → ${esc(tierName(3))}</p>` });
   };
 }
 export function unmountQuickAdd() { qaEl?.remove(); qaEl = null; }
@@ -468,6 +471,7 @@ export async function openEditor(task, { date } = {}) {
   const isNew = !task;
   const series = task?.seriesId ? (await S.allSeries()).find(s => s.id === task.seriesId) : null;
   const f = task ? JSON.parse(JSON.stringify(task)) : { title: '', notes: '', date: date || view.day || today(), prio: 0, est: 0, rem: '', mit: false, steps: [] };
+  f.tier = S.tierOf(f);
   f.repeat = series ? { ...series.rule } : { freq: 'none', interval: 1, days: [] };
   const tracked = task ? await S.trackedFor(task.id) : 0;
   const fa = getLang() === 'fa';
@@ -477,8 +481,8 @@ export async function openEditor(task, { date } = {}) {
     body: `<form id="ed" novalidate>
       <label class="sr" for="edTitle">${esc(t('title'))}</label>
       <input id="edTitle" class="inp big" dir="auto" value="${esc(f.title)}" placeholder="${esc(t('title'))}" ${isNew ? 'autofocus' : ''} maxlength="300">
-      <div class="field"><span class="lbl" id="lp">${esc(t('prio'))}</span><div class="seg prio" role="group" aria-labelledby="lp">${[1, 2, 3, 0].map(p => `<button type="button" data-prio="${p}" data-v="${p}" aria-pressed="${f.prio === p}">${esc(prioName(p))}</button>`).join('')}</div></div>
-      <label class="switch"><span>${icon('star', 's')} ${esc(t('isTop3Long'))}</span><input type="checkbox" id="edMit" ${f.mit ? 'checked' : ''}></label>
+      <div class="field"><span class="lbl" id="lp">${esc(t('tier'))}</span><div class="seg tiers" role="group" aria-labelledby="lp">${[1, 2, 3].map(n => `<button type="button" class="t${n}" data-tier="${n}" aria-pressed="${f.tier === n}"><b>${esc(tierName(n))}</b><small><bdi dir="ltr">${esc(t('ptsN', { n: num(S.TIER_PTS[n]) }))}</bdi></small></button>`).join('')}</div>
+        <p class="hint" style="margin:6px 2px 0">${esc(t('tierHint'))}</p></div>
       <div class="field"><span class="lbl">${esc(t('date'))}</span><button type="button" class="btn block" id="edDate" style="justify-content:flex-start">${icon('calendar', 's')} <span></span></button></div>
       <div class="field"><span class="lbl" id="le">${esc(t('estimate'))}</span><div class="chips" role="group" aria-labelledby="le">${ESTS.map(m => `<button type="button" data-est="${m}" aria-pressed="${f.est === m}">${esc(fmtDurShort(m))}</button>`).join('')}
         <input type="number" inputmode="numeric" min="0" max="1440" class="inp" id="edEst" style="width:96px;padding:6px 10px" aria-label="${esc(t('estimate') + ' (' + t('minutes') + ')')}" placeholder="${esc(t('custom'))}" value="${f.est && !ESTS.includes(f.est) ? f.est : ''}"></div>
@@ -502,7 +506,7 @@ export async function openEditor(task, { date } = {}) {
   const showDate = () => { dateBtn.textContent = fmtDate(f.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
   showDate();
   const press = (sel, attr, val) => $$(sel, el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(val))));
-  $$('[data-prio]', el).forEach(b => b.onclick = () => { f.prio = +b.dataset.prio; press('[data-prio]', 'prio', f.prio); haptic(5); });
+  $$('[data-tier]', el).forEach(b => b.onclick = () => { f.tier = +b.dataset.tier; press('[data-tier]', 'tier', f.tier); haptic(5); });
   $$('[data-est]', el).forEach(b => b.onclick = () => { f.est = f.est === +b.dataset.est ? 0 : +b.dataset.est; press('[data-est]', 'est', f.est); $('#edEst', el).value = ''; });
   $('#edEst', el).oninput = e => { f.est = Math.max(0, Math.min(1440, parseInt(e.target.value, 10) || 0)); press('[data-est]', 'est', -1); };
   $('#edRemClr', el).onclick = () => { $('#edRem', el).value = ''; };
@@ -539,7 +543,7 @@ export async function openEditor(task, { date } = {}) {
     f.title = $('#edTitle', el).value.trim();
     f.notes = $('#edNotes', el).value;
     f.rem = $('#edRem', el).value || '';
-    f.mit = $('#edMit', el).checked;
+    Object.assign(f, S.tierFields(f.tier));
     f.steps = f.steps.filter(x => x.t.trim());
     return f;
   };
@@ -548,14 +552,14 @@ export async function openEditor(task, { date } = {}) {
     if (!f.title) { toast(t('titleRequired'), { type: 'err' }); $('#edTitle', el).focus(); return; }
     if (f.mit && (!task || !task.mit)) {
       const day = await S.getDay(f.date);
-      if (day.filter(x => x.mit && x.id !== task?.id).length >= 3) { toast(t('top3Full'), { type: 'err' }); return; }
+      if (day.filter(x => x.mit && x.id !== task?.id).length >= 3) { toast(t('top3Full'), { type: 'err' }); haptic(30); return; }
     }
     try {
       if (isNew) {
         await S.createTask({ ...f, repeat: f.repeat.freq === 'none' ? null : f.repeat, cal: cal() });
       } else if (task.seriesId) {
-        const fields = { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, steps: f.steps, repeat: f.repeat, cal: series?.cal || cal(), date: f.date };
-        const templateChanged = ['title', 'notes', 'prio', 'est', 'rem'].some(k => (task[k] || '') !== (f[k] || '')) || JSON.stringify(f.repeat) !== JSON.stringify(series?.rule || {});
+        const fields = { title: f.title, notes: f.notes, prio: f.prio, mit: f.mit, est: f.est, rem: f.rem, steps: f.steps, repeat: f.repeat, cal: series?.cal || cal(), date: f.date };
+        const templateChanged = ['title', 'notes', 'prio', 'mit', 'est', 'rem'].some(k => (task[k] || '') !== (f[k] || '')) || JSON.stringify(f.repeat) !== JSON.stringify(series?.rule || {});
         let scope = 'one';
         if (templateChanged) {
           scope = await choose({ title: t('seriesQ'), options: [{ label: t('onlyThis'), value: 'one' }, { label: t('thisAndFuture'), value: 'all', cls: 'pri' }] });
@@ -633,9 +637,9 @@ export async function openRitual(target) {
       box.innerHTML = head + `<h2>${esc(t('r2Title'))}</h2><p class="sub">${esc(t('r2Sub'))} — ${esc(fmtDate(target))}</p>
         <form class="row" id="rAdd"><input class="inp grow" id="rIn" dir="auto" placeholder="${esc(t('quickAddPh'))}" aria-label="${esc(t('quickAdd'))}" autofocus><button class="btn pri sm" aria-label="${esc(t('addTask'))}">${icon('plus', 's')}</button></form>
         <div id="rPrev" class="preview" hidden style="margin-top:6px"></div>
-        <ul class="list" style="margin-top:12px">${S.sortTasks(list, S.prefs.sort).map(x => `<li class="pick" style="cursor:default"><span dir="${dirOf(x.title)}">${esc(x.title)}</span>${x.est ? `<small class="tag">${esc(fmtDurShort(x.est))}</small>` : ''}${x.prio ? `<small class="tag p${x.prio}">${esc(prioName(x.prio))}</small>` : ''}</li>`).join('')}</ul>`;
+        <ul class="list" style="margin-top:12px">${S.sortTasks(list, S.prefs.sort).map(x => `<li class="pick" style="cursor:default"><span dir="${dirOf(x.title)}">${esc(x.title)}</span>${x.est ? `<small class="tag">${esc(fmtDurShort(x.est))}</small>` : ''}${S.tierOf(x) > 1 ? `<small class="tag t${S.tierOf(x)}">${esc(tierName(S.tierOf(x)))}</small>` : ''}</li>`).join('')}</ul>`;
       const inp = $('#rIn', box), pv = $('#rPrev', box);
-      inp.oninput = () => { const p = parseQuick(inp.value); if (!inp.value.trim()) { pv.hidden = true; return; } pv.hidden = false; pv.innerHTML = `<small>${esc(t('willSaveAs'))}</small><span class="pt" dir="${dirOf(p.title)}">${esc(p.title)}</span><div class="tags">${p.prio ? `<span class="tag p${p.prio}">${esc(prioName(p.prio))}</span>` : ''}${p.rem ? `<span class="tag">${esc(fmtTime(p.rem))}</span>` : ''}${p.est ? `<span class="tag">${esc(fmtDur(p.est))}</span>` : ''}</div>`; };
+      inp.oninput = () => { const p = parseQuick(inp.value); if (!inp.value.trim()) { pv.hidden = true; return; } pv.hidden = false; pv.innerHTML = `<small>${esc(t('willSaveAs'))}</small><span class="pt" dir="${dirOf(p.title)}">${esc(p.title)}</span><div class="tags">${p.tier ? `<span class="tag t${p.tier}">${esc(tierName(p.tier))}</span>` : ''}${p.rem ? `<span class="tag">${esc(fmtTime(p.rem))}</span>` : ''}${p.est ? `<span class="tag">${esc(fmtDur(p.est))}</span>` : ''}</div>`; };
       $('#rAdd', box).onsubmit = async e => {
         e.preventDefault(); const p = parseQuick(inp.value.trim()); if (!p.title) return;
         await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, est: p.est, mit: false, date: target, repeat: p.repeat, cal: cal() });

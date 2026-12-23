@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { setLang, setDigits, setCalendar, t, getLang, num } from './i18n.js';
 import { setDayStart, today } from './dates.js';
-import { $, $$, esc, icon, toast, chime, haptic, closeAllSheets } from './ui.js';
+import { $, $$, esc, icon, toast, chime, haptic, closeAllSheets, setRootBack, sheetCount } from './ui.js';
 import { renderToday, unmountQuickAdd, view as todayView, openRitual } from './today.js';
 import { renderCalendar } from './calendar.js';
 import { renderHabits } from './habits.js';
@@ -11,6 +11,7 @@ import { renderStats } from './stats.js';
 import { openSettings, openSync, onboarding, syncLabel } from './settings.js';
 import * as Sync from './sync.js';
 import { startReminders } from './reminders.js';
+import { isApp, startNative, setBars, showKeyboard } from './native.js';
 
 const app = $('#app');
 const ROUTES = { today: renderToday, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, stats: renderStats };
@@ -26,7 +27,7 @@ function applyTheme() {
   r.dataset.scheme = dark ? 'dark' : 'light';
   if (p.mode === 'black') r.setAttribute('data-black', ''); else r.removeAttribute('data-black');
   r.dataset.palette = p.palette; r.dataset.fs = p.fontSize;
-  requestAnimationFrame(() => { const bg = getComputedStyle(document.body).backgroundColor; $('meta[name=theme-color]')?.setAttribute('content', bg); });
+  requestAnimationFrame(() => { const bg = getComputedStyle(document.body).backgroundColor; $('meta[name=theme-color]')?.setAttribute('content', bg); setBars(bg, dark); });
   document.title = t('appName');
   try { localStorage.setItem('gaamTheme', JSON.stringify({ lang: p.lang, scheme: r.dataset.scheme, palette: p.palette, fs: p.fontSize, black: p.mode === 'black' })); } catch {}
   drawNav();
@@ -134,6 +135,12 @@ async function boot() {
   await loadTimer();
   window.gaam = {
     render, go, openSettings, inAppAlert, hold,
+    // opened from the widget's + button: jump to today and open the keyboard on the quick-add field
+    quickAdd: async () => {
+      closeAllSheets(); todayView.day = today();
+      if (route !== 'today') go('today'); else await render();
+      setTimeout(() => { const i = $('#qaInput'); if (i) { i.focus(); showKeyboard(); } }, 250);
+    },
     applyPrefs: async p => { Object.assign(S.prefs, p); applyTheme(); },
     canInstall: () => !!installEvt,
     install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; },
@@ -158,18 +165,46 @@ async function boot() {
   }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); render(); } });
   await render();
+  initBack();
   if (!S.prefs.onboarded) onboarding(evening => { applyTheme(); render(); if (evening) openRitual(nextDay()); });
   Sync.startSync();
   startReminders(inAppAlert);
+  startNative();
   registerSW();
 }
+// ---------- Android back button ----------
+// History holds invisible "guard" entries above the app's first entry, so the back button never
+// leaves the app by accident: back closes an open sheet, then returns to Today, then asks
+// "press back again to exit". Browsers ignore history entries added without a user gesture,
+// so guards are (re)added right after a tap or key press.
+let draining = false;
+const depth = () => history.state?.g || 0;
+function armGuard() {
+  if (sheetCount() || history.state?.sheet) return; // a sheet owns the top history entry
+  const want = route !== 'today' || (todayView.day && todayView.day !== today()) ? 2 : 1;
+  try { for (let d = depth(); d < want; d++) history.pushState({ g: d + 1 }, ''); } catch {}
+}
+function onRootBack() {
+  if (draining) { draining = false; return; }
+  if (route !== 'today') { go('today'); return; }
+  if (todayView.day && todayView.day !== today()) { todayView.day = today(); render(); return; }
+  toast(t('exitAgain'), { ms: 2500 });
+  haptic(10);
+  const d = depth(); // drop leftover guards so the next back really leaves
+  if (d > 0) { draining = true; try { history.go(-d); } catch { draining = false; } }
+}
+function initBack() {
+  setRootBack(onRootBack);
+  for (const ev of ['click', 'keydown']) addEventListener(ev, () => setTimeout(armGuard, 0), true);
+}
+
 const nextDay = () => { const k = today(); const [y, m, d] = k.split('-').map(Number); const x = new Date(y, m - 1, d + 1, 12); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 
 let wantReload = false;
 function registerSW() {
-  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  if (isApp || !('serviceWorker' in navigator) || location.protocol === 'file:') return; // the APK serves files itself
   navigator.serviceWorker.register('sw.js').then(reg => {
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing;

@@ -85,10 +85,14 @@ export function toast(msg, { action, onAction, type = '', ms = action ? 5000 : 3
 // ---------- sheets ----------
 const stack = [];
 let popping = false, ignorePops = 0;
-addEventListener('popstate', () => {
+let rootBack = null;
+export const setRootBack = fn => { rootBack = fn; };
+export const sheetCount = () => stack.length;
+addEventListener('popstate', e => {
   if (ignorePops > 0) { ignorePops--; return; }
   const top = stack[stack.length - 1];
-  if (top) { popping = true; top.close(); popping = false; }
+  if (top) { popping = true; top.close(); popping = false; return; }
+  rootBack?.(e); // back pressed with no sheet open: the app decides (tab -> Today -> "press again to exit")
 });
 export function sheet({ title = '', body = '', foot = '', full = false, onClose, label, actions = '' } = {}) {
   const scrim = document.createElement('div'); scrim.className = 'scrim';
@@ -113,7 +117,7 @@ export function sheet({ title = '', body = '', foot = '', full = false, onClose,
     setTitle(s) { $('header h3', el).textContent = s; },
   };
   stack.push(api);
-  try { history.pushState({ sheet: stack.length }, ''); pushed = true; } catch {}
+  try { history.pushState({ sheet: stack.length, g: history.state?.g || 0 }, ''); pushed = true; } catch {}
   scrim.onclick = () => api.close();
   el.querySelector('[data-close]').onclick = () => api.close();
   el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); api.close(); } });
@@ -207,12 +211,14 @@ export function xpFly(el, n) {
 
 // download helper (works in installed PWAs)
 export function download(name, text, type) {
+  if (window.GaamAndroid?.saveFile) { try { window.GaamAndroid.saveFile(name, type || 'application/octet-stream', text); return; } catch {} }
   const blob = new Blob([text], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 export async function shareOrDownload(name, text, type) {
+  if (window.GaamAndroid?.saveFile) return download(name, text, type);
   try {
     const file = new File([text], name, { type });
     if (navigator.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ files: [file], title: name }); return; }

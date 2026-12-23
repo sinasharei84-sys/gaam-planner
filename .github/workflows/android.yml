@@ -1,0 +1,74 @@
+# Builds the Android app (WebView shell + home-screen widget) and publishes it as the
+# "android" release: https://github.com/<owner>/<repo>/releases/download/android/gaam.apk
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'js/**'
+      - 'css/**'
+      - 'index.html'
+      - 'fonts/**'
+      - 'icons/**'
+      - 'vendor/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        working-directory: android
+        env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Collect APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk gaam.apk
+          ls -la gaam.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaam-apk
+          path: gaam.apk
+
+      - name: Publish release
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Gaam for Android, build ${GITHUB_RUN_NUMBER} ($(git log -1 --format=%h)). Install gaam.apk; newer builds install over it and keep your data."
+          if gh release view android >/dev/null 2>&1; then
+            gh release upload android gaam.apk --clobber
+            gh release edit android --title "Gaam Android (build ${GITHUB_RUN_NUMBER})" --notes "$NOTES"
+          else
+            gh release create android gaam.apk --title "Gaam Android (build ${GITHUB_RUN_NUMBER})" --notes "$NOTES"
+          fi
+
+      - name: Signing key missing
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::ANDROID_KEY_PASSWORD secret is not set - built a test APK only, no release published."

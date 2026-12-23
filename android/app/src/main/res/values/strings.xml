@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gaam</string>
+    <string name="widget_name">Gaam · Today</string>
+    <string name="widget_desc">Today\'s score, your next task and habits at a glance</string>
+    <string name="widget_open">Open Gaam to start</string>
+    <string name="add">Add a task</string>
+    <string name="channel_reminders">Reminders</string>
+    <string name="saved">Saved</string>
+    <string name="notif_on">Notifications are on</string>
+</resources>

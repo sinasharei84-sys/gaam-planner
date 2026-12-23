@@ -471,3 +471,22 @@ details.routines[open] > summary { margin-bottom: 8px; }
 .arow { transition: transform .12s var(--ease); }
 .agenda .ahead small { white-space: nowrap; }
 .agenda .ahead h2 small { display: block; font-size: .78em; margin-top: 1px; }
+/* --- v1.2: importance tiers + day score --- */
+.ring .mark { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.6; opacity: .8; }
+.ring.met .mark { fill: var(--acc); stroke: var(--acc); }
+.ring .lbl small { display: block; margin-top: 2px; }
+.kpi b small { font-size: .78em; font-weight: 600; color: var(--ink2); }
+.meta .pts { font-weight: 750; font-size: .92em; padding: 0 6px; border-radius: 7px; background: var(--surface2); color: var(--ink2); line-height: 1.6; }
+.meta .pts.t2 { color: var(--p2); background: color-mix(in srgb, var(--p2) 13%, var(--surface)); }
+.meta .pts.t3 { color: var(--p1); background: color-mix(in srgb, var(--p1) 13%, var(--surface)); }
+.task.done .meta .pts { opacity: .7; }
+.tag.t2 { color: var(--p2); background: color-mix(in srgb, var(--p2) 12%, var(--surface)); }
+.tag.t3 { color: var(--p1); background: color-mix(in srgb, var(--p1) 12%, var(--surface)); }
+.seg.tiers button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 52px; line-height: 1.25; }
+.seg.tiers button small { font-size: .78em; font-weight: 600; opacity: .75; }
+.seg.tiers button.t2[aria-pressed=true] { color: var(--p2); box-shadow: 0 1px 4px rgba(0,0,0,.1), inset 0 0 0 1.5px color-mix(in srgb, var(--p2) 55%, transparent); }
+.seg.tiers button.t3[aria-pressed=true] { color: var(--p1); box-shadow: 0 1px 4px rgba(0,0,0,.1), inset 0 0 0 1.5px color-mix(in srgb, var(--p1) 55%, transparent); }
+.obtiers { display: flex; gap: 8px; }
+.obtiers span { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border-radius: 12px; background: var(--surface2); line-height: 1.3; }
+.obtiers span small { color: var(--ink2); font-weight: 700; }
+.obtiers .t2 b { color: var(--p2); } .obtiers .t3 b { color: var(--p1); }

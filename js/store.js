@@ -27,6 +27,8 @@ export async function init() {
   if (p) prefs = { ...DEFAULT_PREFS, ...p };
   setDayStart(prefs.dayStart);
   try { navigator.storage?.persist?.(); } catch {}
+  // scoring model changed (v2: importance tiers, % of the day's own plan) -> recompute history once
+  if ((await getMeta('statsV')) !== 2) { try { await rebuildStats(); await setMeta('statsV', 2); } catch (e) { console.error(e); } }
 }
 
 // ---------- writing ----------
@@ -161,7 +163,7 @@ const instId = (sid, k) => sid + '_' + k.replace(/-/g, '');
 function instanceFrom(s, k) {
   return {
     id: instId(s.id, k), seriesId: s.id, sdate: k, date: k, title: s.title, notes: s.notes || '', prio: s.prio || 0,
-    est: s.est || 0, rem: s.rem || '', mit: false, done: false, order: s.order ?? 500,
+    est: s.est || 0, rem: s.rem || '', mit: !!s.mit, done: false, order: s.order ?? 500,
     steps: (s.steps || []).map(x => ({ id: uid(), t: x.t, d: false })),
     u: 1, // generated: any real edit (on any device) always wins over a generated copy
   };
@@ -312,7 +314,7 @@ export async function reorder(dayList, movedId, toIndex) {
 // ---------- series CRUD ----------
 export async function createSeries(f, emitIt = true) {
   const s = {
-    id: uid(), title: f.title.trim(), notes: f.notes || '', prio: f.prio || 0, est: f.est || 0, rem: f.rem || '',
+    id: uid(), title: f.title.trim(), notes: f.notes || '', prio: f.prio || 0, mit: !!f.mit, est: f.est || 0, rem: f.rem || '',
     steps: (f.steps || []).map(x => ({ t: x.t })), rule: f.repeat, start: f.start || today(), end: f.end || null,
     cal: f.cal || 'gregory', order: 500,
   };
@@ -327,7 +329,7 @@ export async function editSeriesFrom(inst, fields) {
   if (!s) return updateTask(inst, fields);
   const k = inst.date;
   const ruleChanged = fields.repeat && JSON.stringify(fields.repeat) !== JSON.stringify(s.rule);
-  const base = { title: fields.title, notes: fields.notes, prio: fields.prio, est: fields.est, rem: fields.rem, steps: (fields.steps || []).map(x => ({ t: x.t })) };
+  const base = { title: fields.title, notes: fields.notes, prio: fields.prio, mit: !!fields.mit, est: fields.est, rem: fields.rem, steps: (fields.steps || []).map(x => ({ t: x.t })) };
   const future = (await idb.range('tasks', 'date', k, '9999')).filter(t => t.seriesId === s.id && !t.deleted && !t.done);
   if (!ruleChanged && k > s.start) {
     // keep series history, just change template + upcoming non-customised copies
@@ -427,29 +429,30 @@ export async function getDayNote(k) { return (await idb.get('days', k)) || { id:
 export async function saveDayNote(n) { await save('days', n); }
 
 // ---------- scoring ----------
-const W = { 0: 0.5, 1: 1.0, 2: 0.8, 3: 0.6 };
-export const dailyCap = () => Math.round((prefs.goal || 150) * 2.5);
-export function taskXp(t, trackedMin) {
-  const minutes = Math.min(120, Math.max(5, trackedMin || t.est || 15));
-  return Math.round(W[t.prio || 0] * minutes * (t.mit ? 1.3 : 1));
-}
-export const focusXp = min => Math.round(min * 0.5);
-export const HABIT_XP = 5;
+// Three importance tiers. Points grow faster than linearly so one critical task is worth more than
+// a pile of small ones ("eat the frog"), and the day's score is a percentage of the day's OWN plan,
+// so splitting tasks or over-planning never inflates it.
+export const TIER_PTS = { 1: 10, 2: 20, 3: 40 };
+export const HABIT_XP = 10;
+export const SUCCESS = 0.8; // a "successful day" = 80% of the day's points (perfection is not required)
+export const tierOf = t => (t.mit ? 3 : (t.prio === 1 || t.prio === 2) ? 2 : 1);
+export const tierFields = n => (n === 3 ? { mit: true, prio: 1 } : n === 2 ? { mit: false, prio: 2 } : { mit: false, prio: 0 });
+export const taskPts = t => TIER_PTS[tierOf(t)];
+export const focusXp = () => 0;
 
 function computeDay(k, tasks, focus, tracked, hs, logs) {
-  let raw = 0, done = 0, mitDone = 0, mitTotal = 0, planned = 0, doneMin = 0;
+  let earned = 0, possible = 0, done = 0, mitDone = 0, mitTotal = 0, planned = 0, doneMin = 0;
   for (const t of tasks) {
+    const pts = taskPts(t);
+    possible += pts;
     planned += t.est || 0;
     if (t.mit) mitTotal++;
     if (t.done) {
-      done++; if (t.mit) mitDone++;
-      const tr = tracked(t.id);
-      doneMin += tr || t.est || 0;
-      raw += taskXp(t, tr);
+      done++; earned += pts; if (t.mit) mitDone++;
+      doneMin += tracked(t.id) || t.est || 0;
     }
   }
   const focusMin = focus.reduce((s, f) => s + f.min, 0);
-  raw += focusXp(focusMin);
   let habitsDone = 0, habitsDue = 0;
   for (const h of hs) {
     if (h.created && k < h.created) continue;
@@ -458,10 +461,10 @@ function computeDay(k, tasks, focus, tracked, hs, logs) {
     const l = logs.find(x => x.habitId === h.id);
     if ((l?.v || 0) >= (h.type === 'count' ? (h.target || 1) : 1)) habitsDone++;
   }
-  raw += habitsDone * HABIT_XP;
-  const xp = Math.min(raw, dailyCap());
-  return { id: k, xp, raw, done, total: tasks.length, mitDone, mitTotal, focusMin: Math.round(focusMin), habitsDone, habitsDue, planned, doneMin,
-    met: xp >= (prefs.goal || 150) || mitDone > 0 };
+  earned += habitsDone * HABIT_XP; possible += habitsDue * HABIT_XP;
+  const pct = possible ? earned / possible : 0;
+  return { id: k, v: 2, xp: earned, possible, pct, done, total: tasks.length, mitDone, mitTotal, focusMin: Math.round(focusMin), habitsDone, habitsDue, planned, doneMin,
+    rest: possible === 0, met: possible > 0 && pct >= SUCCESS - 1e-9 };
 }
 export async function recomputeDay(k) {
   const tasks = (await idb.byIndex('tasks', 'date', k)).filter(t => !t.deleted);
@@ -502,8 +505,9 @@ export function streakInfo(stats) {
   let cur = 0, d = k0, miss = 0;
   if (!m.get(d)?.met) d = addDays(d, -1); // today still in progress
   for (let i = 0; i < 4000; i++) {
-    if (m.get(d)?.met) { cur++; miss = 0; }
-    else { miss++; if (miss >= 2) break; }
+    const s = m.get(d);
+    if (s?.met) { cur++; miss = 0; }
+    else if (!s || !s.rest) { miss++; if (miss >= 2) break; } // a day with nothing planned is a rest day: neutral
     d = addDays(d, -1);
   }
   // best streak across history
@@ -512,7 +516,8 @@ export function streakInfo(stats) {
   if (keys.length) {
     let k = keys[0];
     while (k <= k0) {
-      if (m.get(k)?.met) { run++; ms = 0; } else { ms++; if (ms >= 2) run = 0; }
+      const s = m.get(k);
+      if (s?.met) { run++; ms = 0; } else if (!s || !s.rest) { ms++; if (ms >= 2) run = 0; }
       best = Math.max(best, run);
       k = addDays(k, 1);
     }

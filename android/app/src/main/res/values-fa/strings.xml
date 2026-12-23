@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">گام</string>
+    <string name="widget_name">گام · امروز</string>
+    <string name="widget_desc">امتیاز امروز، کار بعدی و عادت‌ها در یک نگاه</string>
+    <string name="widget_open">برای شروع «گام» را باز کن</string>
+    <string name="add">افزودن کار</string>
+    <string name="channel_reminders">یادآورها</string>
+    <string name="saved">ذخیره شد</string>
+    <string name="notif_on">اعلان‌ها روشن است</string>
+</resources>

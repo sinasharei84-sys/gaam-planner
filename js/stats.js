@@ -19,7 +19,8 @@ export async function renderStats(el, { syncDot }) {
   const doneR = stats.reduce((a, s) => a + s.done, 0), totR = stats.reduce((a, s) => a + s.total, 0);
   const focusR = stats.reduce((a, s) => a + s.focusMin, 0);
   const streak = S.streakInfo(all);
-  const goal = S.prefs.goal || 150;
+  const pc = v => num(Math.round(v)) + (getLang() === 'fa' ? '٪' : '%');
+  const okDays = stats.filter(s => s.met).length, planDays = stats.filter(s => s.possible > 0).length;
 
   // bucket days (weekly for 90/365)
   const bucket = range > 31 ? 7 : 1;
@@ -28,13 +29,19 @@ export async function renderStats(el, { syncDot }) {
   const short = g => bucket === 1 ? (range <= 7 ? t('wd')[weekday(g[0])] : dayNum(g[0])) : dayNum(g[0]);
   const label = g => g.length === 1 ? fmtDate(g[0], { weekday: 'short', day: 'numeric', month: 'short' }) : fmtDate(g[0], { day: 'numeric', month: 'short' }) + ' – ' + fmtDate(g[g.length - 1], { day: 'numeric', month: 'short' });
   const sum = (g, f) => g.reduce((a, k) => a + (sm.get(k)?.[f] || 0), 0);
-  const xpData = groups.map(g => { const v = sum(g, 'xp') / (bucket > 1 ? g.length : 1); return { short: short(g), v, tip: t('barTip', { d: label(g), v: num(Math.round(v)) + ' ' + t('xp') + (bucket > 1 ? (getLang() === 'fa' ? ' (میانگین روزانه)' : ' (daily avg)') : '') + ' · ' + num(sum(g, 'done')) + '/' + num(sum(g, 'total')) }) }; });
+  // day score = % of that day's own points; weekly buckets average the days that had a plan
+  const xpData = groups.map(g => {
+    const days = g.map(k => sm.get(k)).filter(x => x && x.possible > 0);
+    const v = days.length ? 100 * days.reduce((a, x) => a + x.pct, 0) / days.length : 0;
+    const extra = bucket === 1 && days[0] ? ' · ' + t('ofPts', { a: num(days[0].xp), b: num(days[0].possible) }) + ' · ' + num(days[0].done) + '/' + num(days[0].total) : (bucket > 1 ? (getLang() === 'fa' ? ' (میانگین)' : ' (avg)') : '');
+    return { short: short(g), v, tip: t('barTip', { d: label(g), v: pc(v) + extra }) };
+  });
   const fData = groups.map(g => { const v = sum(g, 'focusMin'); return { short: short(g), v, tip: t('barTip', { d: label(g), v: fmtDur(v) }) }; });
 
   // weekday productivity (avg XP)
   const wdSum = Array(7).fill(0), wdN = Array(7).fill(0);
-  for (const s of all) { const w = weekday(s.id); wdSum[w] += s.xp; wdN[w]++; }
-  const wdData = (() => { const ws = S.prefs.weekStart ?? 6; return [0, 1, 2, 3, 4, 5, 6].map(i => (ws + i) % 7).map(w => ({ short: t('wd')[w], v: wdN[w] ? wdSum[w] / wdN[w] : 0, tip: t('barTip', { d: t('wdLong')[w], v: num(Math.round(wdN[w] ? wdSum[w] / wdN[w] : 0)) + ' ' + t('xp') }) })); })();
+  for (const s of all) { if (!(s.possible > 0)) continue; const w = weekday(s.id); wdSum[w] += 100 * s.pct; wdN[w]++; }
+  const wdData = (() => { const ws = S.prefs.weekStart ?? 6; return [0, 1, 2, 3, 4, 5, 6].map(i => (ws + i) % 7).map(w => ({ short: t('wd')[w], v: wdN[w] ? wdSum[w] / wdN[w] : 0, tip: t('barTip', { d: t('wdLong')[w], v: pc(wdN[w] ? wdSum[w] / wdN[w] : 0) }) })); })();
 
   // estimate vs actual
   const tracked = new Map();
@@ -64,10 +71,10 @@ export async function renderStats(el, { syncDot }) {
     <div class="kgrid">
       <div class="card kbox"><small>${esc(t('totalXp'))}</small><b class="num">${num(xpR)}</b></div>
       <div class="card kbox"><small>${esc(t('completion'))}</small><b class="num">${totR ? num(Math.round(100 * doneR / totR)) + (getLang() === 'fa' ? '٪' : '%') : '—'}</b><small>${num(doneR)} / ${num(totR)}</small></div>
-      <div class="card kbox"><small>${esc(t('focusHours'))}</small><b class="num">${esc(fmtDurShort(focusR))}</b></div>
+      <div class="card kbox"><small>${esc(t('successDays'))}</small><b class="num">${num(okDays)}</b><small>${esc(t('ofDays', { n: num(planDays) }))}</small></div>
       <div class="card kbox"><small>${esc(t('bestStreak'))}</small><b class="num">${num(streak.best)}</b><small>${esc(t('streak'))}: ${num(streak.cur)}</small></div>
     </div>
-    <div class="card"><div class="ctitle"><h3>${esc(t('xpPerDay'))}</h3><small>${esc(t('chartHint'))}</small></div><div id="cXp"></div></div>
+    <div class="card"><div class="ctitle"><h3>${esc(t('dayScore'))}</h3><small>${esc(t('chartHint'))}</small></div><div id="cXp"></div></div>
     <div class="card"><div class="ctitle"><h3>${esc(t('focusPerDay'))}</h3></div><div id="cF"></div></div>
     <div class="card"><div class="ctitle"><h3>${esc(t('estVsActual'))}</h3></div>
       ${pairs.length ? `<div class="legend"><span><i style="background:color-mix(in srgb,var(--ink2) 45%,transparent)"></i>${esc(t('estimated'))}</span><span><i style="background:var(--acc)"></i>${esc(t('actual'))}</span></div>
@@ -79,7 +86,7 @@ export async function renderStats(el, { syncDot }) {
     <div class="card"><div class="ctitle"><h3>${esc(t('byWeekday'))}</h3></div><div id="cW"></div></div>
   </section>`;
   if (stats.length) {
-    barChart($('#cXp', el), xpData, { goal: bucket === 1 ? goal : goal, label: t('xpPerDay') });
+    barChart($('#cXp', el), xpData, { goal: 80, label: t('dayScore') });
     barChart($('#cF', el), fData, { label: t('focusPerDay') });
   } else { $('#cXp', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`; $('#cF', el).innerHTML = ''; }
   if (all.length >= 7) barChart($('#cW', el), wdData, { label: t('byWeekday'), height: 140 });
