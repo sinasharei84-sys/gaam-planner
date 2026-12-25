@@ -45,12 +45,13 @@ export async function renderStats(el, { syncDot }) {
   // average over finished days (or weeks) only: today is still in progress
   const hasPts = ptsData.some(d => d.g > 0 || d.v > 0);
   const ptsAvg = (() => { const p = ptsData.filter((d, i) => d.g > 0 && !groups[i].includes(tk)); return p.length ? p.reduce((a, d) => a + d.v, 0) / p.length : 0; })();
-  const fData = groups.map(g => { const v = sum(g, 'focusMin'); return { short: short(g), v, tip: t('barTip', { d: label(g), v: fmtDur(v) }) }; });
 
   // weekday productivity (avg XP)
   const wdSum = Array(7).fill(0), wdN = Array(7).fill(0);
   for (const s of all) { if (!(s.possible > 0)) continue; const w = weekday(s.id); wdSum[w] += 100 * s.pct; wdN[w]++; }
   const wdData = (() => { const ws = S.prefs.weekStart ?? 6; return [0, 1, 2, 3, 4, 5, 6].map(i => (ws + i) % 7).map(w => ({ short: t('wd')[w], v: wdN[w] ? wdSum[w] / wdN[w] : 0, tip: t('barTip', { d: t('wdLong')[w], v: pc(wdN[w] ? wdSum[w] / wdN[w] : 0) }) })); })();
+  // best weekday: highest average day %, counting only weekdays seen at least twice (one lucky day isn't a pattern)
+  const bestWd = (() => { if (all.length < 7) return ''; let w = -1; for (let d = 0; d < 7; d++) if (wdN[d] >= 2 && wdSum[d] > 0 && (w < 0 || wdSum[d] / wdN[d] > wdSum[w] / wdN[w])) w = d; return w < 0 ? '' : t('wdLong')[w]; })();
 
   // estimate vs actual
   const tracked = new Map();
@@ -86,7 +87,7 @@ export async function renderStats(el, { syncDot }) {
     <div class="card"><div class="ctitle"><h3>${esc(t('dayScore'))}</h3><small>${esc(t('chartHint'))}</small></div><div id="cXp"></div></div>
     <div class="card"><div class="ctitle"><h3>${esc(t('dayPoints'))}</h3><small>${esc(t('chartHint'))}</small></div><div id="cPts"></div>
       ${hasPts ? `<div class="legend"><span><i style="background:var(--acc)"></i>${esc(t('ptsEarned'))}</span><span><i style="background:color-mix(in srgb,var(--acc) 22%,transparent)"></i>${esc(t('ptsPlanned'))}</span>${ptsAvg ? `<span><i class="ln"></i>${esc(t('avgLine'))} <b class="num">${num(Math.round(ptsAvg))}</b></span>` : ''}</div>` : ''}</div>
-    <div class="card"><div class="ctitle"><h3>${esc(t('focusPerDay'))}</h3></div><div id="cF"></div></div>
+    <div class="card"><div class="ctitle"><h3>${esc(t('byWeekday'))}</h3>${bestWd ? `<small>${esc(t('bestDay', { d: bestWd }))}</small>` : ''}</div><div id="cW"></div></div>
     <div class="card"><div class="ctitle"><h3>${esc(t('estVsActual'))}</h3></div>
       ${pairs.length ? `<div class="legend"><span><i style="background:color-mix(in srgb,var(--ink2) 45%,transparent)"></i>${esc(t('estimated'))}</span><span><i style="background:var(--acc)"></i>${esc(t('actual'))}</span></div>
       ${accuracy ? `<p class="hint" style="margin:8px 0 0">${esc(accuracy)}</p>` : ''}
@@ -94,15 +95,13 @@ export async function renderStats(el, { syncDot }) {
         <div class="pbar e"><i style="width:${100 * p.e / pmax}%"></i></div><div class="pbar a${p.a > p.e * 1.15 ? ' over' : ''}"><i style="width:${100 * p.a / pmax}%"></i></div></div>`).join('')}</div>`
         : `<p class="hint" style="margin:8px 0 0">${esc(t('noData'))}</p>`}</div>
     ${hrows.length ? `<div class="card"><div class="ctitle"><h3>${esc(t('habitConsistency'))}</h3></div>${hrows.map(r => `<div class="hrow"><span dir="${dirOf(r.h.name)}">${esc(r.h.name)}</span><div class="pbar a" role="progressbar" aria-valuenow="${r.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(r.h.name)}"><i style="width:${r.pct}%;background:${esc(r.h.color || 'var(--acc)')}"></i></div><b class="num">${num(r.pct)}${getLang() === 'fa' ? '٪' : '%'}</b></div>`).join('')}</div>` : ''}
-    <div class="card"><div class="ctitle"><h3>${esc(t('byWeekday'))}</h3></div><div id="cW"></div></div>
   </section>`;
   if (stats.length) {
     barChart($('#cXp', el), xpData, { goal: 80, label: t('dayScore') });
-    barChart($('#cF', el), fData, { label: t('focusPerDay') });
-  } else { $('#cXp', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`; $('#cF', el).innerHTML = ''; }
+  } else $('#cXp', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`;
   if (hasPts) barChart($('#cPts', el), ptsData, { avg: ptsAvg, label: t('dayPoints') });
   else $('#cPts', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`;
-  if (all.length >= 7) barChart($('#cW', el), wdData, { label: t('byWeekday'), height: 140 });
+  if (all.length >= 7) barChart($('#cW', el), wdData, { goal: 80, label: t('byWeekday') });
   else $('#cW', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`;
   el.onclick = e => {
     const b = e.target.closest('[data-r],[data-act]'); if (!b) return;

@@ -103,9 +103,12 @@ svg.i.s { width: 18px; height: 18px; } svg.i.xs { width: 14px; height: 14px; str
 .ring .bgc { stroke: var(--surface2); }
 .ring .fg { stroke: var(--acc); transition: stroke-dashoffset .8s var(--ease); }
 .ring .fg2 { stroke: var(--acc2); opacity: .55; transition: stroke-dashoffset .8s var(--ease); }
-.ring .lbl { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1.1; }
-.ring .lbl b { font-size: 1.45em; font-weight: 800; display: block; }
-.ring .lbl small { color: var(--ink2); font-size: .72em; }
+.ring .lbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; }
+/* number + word as one tight block, optically centred in the ring (line-height 1 removes the font's extra space) */
+.ring .lbl > div { display: flex; flex-direction: column; align-items: center; transform: translateY(var(--ring-dy, -.5px)); }
+.ring .lbl b { display: block; font-size: min(1.5em, 24px); font-weight: 800; line-height: 1; letter-spacing: -.01em; margin-bottom: -.04em; font-variant-numeric: proportional-nums; }
+:root:not([lang=fa]) .ring { --ring-dy: 1.5px; } /* Latin "done" has no descenders, so the block sits a touch higher */
+.ring .lbl small { display: block; color: var(--ink2); font-size: min(.7em, 12px); font-weight: 500; line-height: 1; }
 .kpis { display: grid; gap: 6px; }
 .kpi { display: flex; align-items: center; gap: 10px; }
 .kpi .ic { width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center; background: var(--surface2); color: var(--ink2); }
@@ -479,7 +482,6 @@ details.routines[open] > summary { margin-bottom: 8px; }
 .agenda .ahead small { white-space: nowrap; }
 .agenda .ahead h2 small { display: block; font-size: .78em; margin-top: 1px; }
 /* --- v1.2: importance tiers + day score --- */
-.ring .lbl small { display: block; margin-top: 2px; }
 .kpi b small { font-size: .78em; font-weight: 600; color: var(--ink2); }
 .meta .pts { font-weight: 750; font-size: .92em; padding: 0 6px; border-radius: 7px; background: var(--surface2); color: var(--ink2); line-height: 1.6; }
 .meta .pts.t2 { color: var(--p2); background: color-mix(in srgb, var(--p2) 13%, var(--surface)); }
