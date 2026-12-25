@@ -8,7 +8,7 @@ import { notifPermission, askNotif, notify, buildIcs } from './reminders.js';
 import { isApp, A } from './native.js';
 import { idb } from './db.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 const PALETTES = [['lagoon', '#0e9488'], ['indigo', '#4f46e5'], ['ocean', '#1c7ed6'], ['forest', '#2b8a3e'], ['sunset', '#e8590c'], ['rose', '#d6336c'], ['graphite', '#343a40']];
 
 const seg = (name, val, opts) => `<div class="seg" role="group" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(val) === String(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -144,7 +144,7 @@ async function restoreFlow(file) {
   const sm = S.summarize(b);
   const d = sm.exported ? new Date(sm.exported).toLocaleString(getLang() === 'fa' ? 'fa-IR' : 'en-US') : '?';
   const mode = await choose({ title: t('restoreTitle'),
-    text: t('restoreSummary', { d, t: num(sm.tasks), h: num(sm.habits), r: num(sm.series), f: num(sm.focus), a: sm.from ? fmtDate(sm.from, { day: 'numeric', month: 'short', year: 'numeric' }) : '—', b: sm.to ? fmtDate(sm.to, { day: 'numeric', month: 'short', year: 'numeric' }) : '—' }) + '\n\n' + t('replaceWarn'),
+    text: t('restoreSummary', { d, t: num(sm.tasks), h: num(sm.habits), r: num(sm.series), f: num(sm.focus), n: num(sm.notes || 0), a: sm.from ? fmtDate(sm.from, { day: 'numeric', month: 'short', year: 'numeric' }) : '—', b: sm.to ? fmtDate(sm.to, { day: 'numeric', month: 'short', year: 'numeric' }) : '—' }) + '\n\n' + t('replaceWarn'),
     options: [{ label: t('mergeIn'), value: 'merge', cls: 'pri' }, { label: t('replaceAll'), value: 'replace', cls: 'danger' }, { label: t('cancel'), value: null }] });
   if (!mode) return;
   if (mode === 'replace') {

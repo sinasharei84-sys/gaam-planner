@@ -146,6 +146,15 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   check('widget + opens quick add', focused === 'qaInput', focused + ' keyboard ' + kb() + ' ' + await alive(cdp));
   shot('quick-add');
 
+  // Notes: the small icon next to search opens them; write one and see it listed.
+  await cdp.ev(`document.querySelector('[data-act=notes]').click()`, true); await sleep(800);
+  await cdp.ev(`document.querySelector('#nNew').focus()`, true);
+  await cdp.send('Input.insertText', { text: 'یادداشت آزمایشی\nخط دوم' });
+  await cdp.ev(`document.querySelector('.ncompose button[type=submit]').click()`, true); await sleep(800);
+  const nt = await cdp.ev(`return [...document.querySelectorAll('.note b')].map(b => b.textContent).join(' | ')`);
+  check('notes: write and list', nt.includes('یادداشت آزمایشی'), nt);
+  shot('notes');
+
   const errs = errors;
   check('no JavaScript errors', errs.length === 0, errs.slice(0, 5).join(' || '));
   const fails = results.filter(r => r[0] === 'FAIL');

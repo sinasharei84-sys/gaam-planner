@@ -193,7 +193,7 @@ public class Widget extends AppWidgetProvider {
         return rv;
     }
 
-    /** Progress ring drawn as a bitmap: track, arc, a small dot at the 80% "successful day" mark, % in the middle. */
+    /** Progress ring drawn as a bitmap: track, arc and the % in the middle. */
     static Bitmap ring(Context c, float pct, String txt, String sub, boolean rtl, int acc, int track, int ink, int ink2, boolean met) {
         float d = Math.min(c.getResources().getDisplayMetrics().density, 3f);
         int size = Math.round(78 * d);
@@ -213,13 +213,6 @@ public class Widget extends AppWidgetProvider {
             float sweep = Math.max(2f, 360f * f);
             cv.drawArc(r, -90, rtl ? -sweep : sweep, false, p);
         }
-        double ang = Math.toRadians(-90 + (rtl ? -288 : 288));
-        float rad = r.width() / 2f;
-        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-        dot.setColor(met || f >= 0.8f ? Color.WHITE : ink2);
-        dot.setAlpha(met || f >= 0.8f ? 235 : 150);
-        cv.drawCircle(size / 2f + rad * (float) Math.cos(ang), size / 2f + rad * (float) Math.sin(ang), sw * 0.26f, dot);
-
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setColor(ink);
         tp.setTextAlign(Paint.Align.CENTER);

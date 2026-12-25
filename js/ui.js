@@ -44,6 +44,8 @@ const P = {
   moonstar: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  note: '<path d="M14.5 3H7a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V8.5z"/><path d="M14.5 3v3.5a2 2 0 0 0 2 2H20M8 13h8M8 17h5"/>',
+  pin: '<path d="M12 16.5V22M8.5 3h7l-1 5.5 3 3V14h-11v-2.5l3-3z"/>',
 };
 export const icon = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;
 

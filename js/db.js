@@ -1,8 +1,8 @@
 // IndexedDB wrapper. Every record lives in its own row (one document per task),
 // indexed by logical date so only the needed slice is ever loaded.
 const DB_NAME = 'gaam';
-const DB_VERSION = 1;
-export const SYNCED = ['tasks', 'series', 'habits', 'logs', 'focus', 'days', 'prefs'];
+const DB_VERSION = 2; // 2: notes
+export const SYNCED = ['tasks', 'series', 'habits', 'logs', 'focus', 'days', 'prefs', 'notes'];
 
 let dbp = null;
 export function openDB() {
@@ -13,6 +13,7 @@ export function openDB() {
     req.onupgradeneeded = () => {
       const db = req.result;
       const mk = (name, idx = []) => {
+        if (db.objectStoreNames.contains(name)) return; // upgrading: keep existing stores and data
         const s = db.createObjectStore(name, { keyPath: 'id' });
         idx.forEach(i => s.createIndex(i, i));
       };
@@ -23,6 +24,7 @@ export function openDB() {
       mk('focus', ['date', 'taskId', 'u']);
       mk('days', ['u']);
       mk('prefs', ['u']);
+      mk('notes', ['u']);
       mk('stats');      // per-day cache of XP / counts (derived, not synced)
       mk('meta');       // device-local: sync cursors, timer, device id
       mk('outbox');     // pending uploads: id = "col/docId"

@@ -472,8 +472,6 @@ details.routines[open] > summary { margin-bottom: 8px; }
 .agenda .ahead small { white-space: nowrap; }
 .agenda .ahead h2 small { display: block; font-size: .78em; margin-top: 1px; }
 /* --- v1.2: importance tiers + day score --- */
-.ring .mark { fill: var(--surface); stroke: var(--ink2); stroke-width: 1.6; opacity: .8; }
-.ring.met .mark { fill: var(--acc); stroke: var(--acc); }
 .ring .lbl small { display: block; margin-top: 2px; }
 .kpi b small { font-size: .78em; font-weight: 600; color: var(--ink2); }
 .meta .pts { font-weight: 750; font-size: .92em; padding: 0 6px; border-radius: 7px; background: var(--surface2); color: var(--ink2); line-height: 1.6; }
@@ -494,3 +492,29 @@ details.routines[open] > summary { margin-bottom: 8px; }
 /* ---------- v1.3: no scrollbar line at the side; scrolling works the same ---------- */
 html, body, * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* ---------- v1.4: notes ---------- */
+.top { gap: 2px; }
+.top .hello { min-width: 0; margin-inline-end: 6px; }
+.top .hello small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ncompose { display: grid; gap: 8px; margin: 2px 0 14px; }
+.ncompose textarea.inp { resize: none; min-height: 64px; line-height: 1.6; }
+.ncompose .btn { justify-self: end; }
+.ncompose .btn:disabled { opacity: .45; }
+.list.notes { display: grid; gap: 10px; }
+.note { display: grid; gap: 4px; width: 100%; text-align: start; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh1, none); transition: transform .15s, border-color .2s; }
+.note:active { transform: scale(.985); }
+.note.pinned { border-color: color-mix(in srgb, var(--acc) 45%, var(--line)); }
+.note b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note .nb { color: var(--ink2); font-size: .92em; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.note small { display: flex; align-items: center; gap: 4px; color: var(--ink2); font-size: .78em; }
+.note small .i { color: var(--acc); }
+.list.notes .empty { display: grid; justify-items: center; gap: 8px; padding: 34px 12px; color: var(--ink2); text-align: center; }
+.list.notes .empty .i { width: 34px; height: 34px; opacity: .6; }
+textarea.inp.nedit { width: 100%; min-height: 45vh; resize: none; line-height: 1.75; font-size: 1.02em; border: 0; background: transparent; padding: 4px 2px; }
+.nedit:focus { outline: none; box-shadow: none; }
+.nmeta { margin: 8px 2px 0; }
+.sheet header .chipbtn.ntask { min-height: 32px; padding: 0 11px; color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
+.sheet header .iconbtn[aria-pressed="true"] { color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
+.searchres .grp { list-style: none; font-size: .8em; font-weight: 700; color: var(--ink2); padding: 10px 4px 4px; }
+.searchres .note { margin-bottom: 8px; }

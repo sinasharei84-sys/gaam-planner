@@ -212,6 +212,19 @@ export async function searchTasks(q, limit = 60) {
   return hit.sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
 }
 
+// ---------- notes ----------
+export async function notes() {
+  return (await idb.all('notes')).filter(n => !n.deleted && n.text)
+    .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.at || b.u || 0) - (a.at || a.u || 0));
+}
+export async function saveNote(n) { await save('notes', n); return n; }
+export async function deleteNote(n) { await save('notes', { ...n, deleted: true }); }
+export async function searchNotes(q, limit = 40) {
+  const n = norm(q).trim(); if (!n) return [];
+  const words = n.split(/\s+/);
+  return (await notes()).filter(x => words.every(w => norm(x.text).includes(w))).slice(0, limit);
+}
+
 export function sortTasks(list, mode) {
   const a = [...list];
   if (mode === 'manual') return a.sort((x, y) => (x.order ?? 0) - (y.order ?? 0));
@@ -542,7 +555,7 @@ export function summarize(b) {
   const tasks = (d.tasks || []).filter(t => !t.deleted);
   const dates = tasks.map(t => t.date).sort();
   return { tasks: tasks.length, habits: (d.habits || []).filter(h => !h.deleted).length, series: (d.series || []).filter(s => !s.deleted).length,
-    focus: (d.focus || []).length, from: dates[0], to: dates[dates.length - 1], exported: b.exported };
+    focus: (d.focus || []).length, notes: (d.notes || []).filter(n => !n.deleted && n.text).length, from: dates[0], to: dates[dates.length - 1], exported: b.exported };
 }
 export function validBackup(b) { return b && b.app === 'gaam' && b.data && typeof b.data === 'object'; }
 export async function importAll(b, mode) {

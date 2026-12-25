@@ -73,7 +73,6 @@ export async function renderToday(el, { syncDot }) {
 
   const P = 2 * Math.PI * 40;
   const frac = Math.min(1, st.pct || 0);
-  const mk = 2 * Math.PI * S.SUCCESS; // success marker at 80% of the ring
   const showPlan = (k === tk && new Date().getHours() >= 17) || k === addDays(tk, 1);
   const hDue = habits.filter(h => S.habitDue(h, k) && !(h.created && k < h.created));
   let swipeTip = false; try { swipeTip = !localStorage.getItem('gaamSwiped') && tasks.length > 0; } catch {}
@@ -85,6 +84,7 @@ export async function renderToday(el, { syncDot }) {
       <div class="hello"><small>${esc(greeting())}${S.prefs.name ? (fa ? '، ' : ', ') + esc(S.prefs.name) : ''} · ${esc(fmtDate(k, { day: 'numeric', month: 'long' }))}</small>
       <h1 id="dayTitle">${esc(dayTitle(k))}${k !== tk ? ` <button class="pill-today" data-act="today" aria-label="${esc(t('backToToday'))}">${icon('undo', 'xs')}${esc(t('today'))}</button>` : ''}</h1></div>
       <button class="iconbtn" data-act="search" aria-label="${esc(t('search'))}">${icon('search')}</button>
+      <button class="iconbtn" data-act="notes" aria-label="${esc(t('notes'))}">${icon('note')}</button>
       ${syncDot}
       <button class="iconbtn" data-act="settings" aria-label="${esc(t('settings'))}">${icon('gear')}</button>
     </header>
@@ -100,7 +100,7 @@ export async function renderToday(el, { syncDot }) {
 
     <div class="card hero">
       <div class="ring${st.met ? ' met' : ''}" role="img" aria-label="${esc(t('dailyXp') + ': ' + pctTxt(st.pct || 0) + ' — ' + t('ofPts', { a: num(st.xp), b: num(st.possible) }))}">
-        <svg viewBox="0 0 96 96"><circle class="bgc" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/>${st.possible ? `<circle class="mark" cx="${(48 + 40 * Math.cos(mk)).toFixed(2)}" cy="${(48 + 40 * Math.sin(mk)).toFixed(2)}" r="3.2"/>` : ''}</svg>
+        <svg viewBox="0 0 96 96"><circle class="bgc" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/></svg>
         <div class="lbl"><div><b class="num">${st.possible ? pctTxt(st.pct) : '—'}</b><small>${esc(t('ringDone'))}</small></div></div>
       </div>
       <div class="kpis">
@@ -188,6 +188,7 @@ function bind(el, k, ctx) {
       case 'settings': return window.gaam.openSettings();
       case 'habits': return window.gaam.go('habits');
       case 'search': return (await import('./search.js')).openSearch();
+      case 'notes': return (await import('./notes.js')).openNotes();
       case 'wprev': view.day = addDays(k, -1); return window.gaam.render();
       case 'wnext': view.day = addDays(k, 1); return window.gaam.render();
       case 'today': view.day = today(); haptic(8); return window.gaam.render();
