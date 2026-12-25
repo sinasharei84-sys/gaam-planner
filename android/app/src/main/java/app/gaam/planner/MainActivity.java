@@ -116,12 +116,24 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Back walks the web app's own history (sheet -> Today -> "press again"); at the first entry it leaves. */
+    /**
+     * Back asks the page first (window.gaam.nativeBack): it closes an open sheet, returns to Today,
+     * then shows "press back again to exit". Only a second press within 2.5 s leaves the app.
+     * If the page doesn't answer quickly (not loaded yet), back leaves as usual.
+     */
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (web == null) { super.onBackPressed(); return; }
+        final boolean[] answered = {false};
+        final Runnable leave = () -> { if (!answered[0]) { answered[0] = true; moveTaskToBack(true); } };
+        web.postDelayed(leave, 700);
+        web.evaluateJavascript("(function(){try{return window.gaam&&gaam.nativeBack?gaam.nativeBack():'exit'}catch(e){return 'exit'}})()", v -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            web.removeCallbacks(leave);
+            if (v == null || v.contains("exit")) moveTaskToBack(true);
+        });
     }
 
     // ---------- called from Bridge (on the UI thread) ----------

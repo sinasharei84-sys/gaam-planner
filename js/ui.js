@@ -135,6 +135,7 @@ export function sheet({ title = '', body = '', foot = '', full = false, onClose,
   return api;
 }
 export const closeAllSheets = () => [...stack].reverse().forEach(s => s.close());
+export const closeTopSheet = () => stack[stack.length - 1]?.close();
 
 // Choice dialog -> Promise<value|null>
 export function choose({ title, text = '', options }) {

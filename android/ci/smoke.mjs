@@ -39,7 +39,9 @@ async function connect() {
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map(a => a.value ?? a.description).join(' '));
   };
-  const send = (method, params = {}) => new Promise(res => { const i = ++id; wait.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+  let closed = false;
+  ws.onclose = () => { closed = true; for (const [, res] of wait) res({ result: { exceptionDetails: { text: 'DevTools connection closed (app left or WebView destroyed)' } } }); wait.clear(); };
+  const send = (method, params = {}) => new Promise(res => { if (closed) return res({ result: { exceptionDetails: { text: 'DevTools connection closed' } } }); const i = ++id; wait.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
   const ev = async (expr, gesture = false) => {
     const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true, userGesture: gesture });
     if (r.result?.exceptionDetails) throw new Error(expr.slice(0, 80) + ' -> ' + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text));
@@ -127,7 +129,10 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   const kept = await cdp.ev(`return document.querySelectorAll('.task').length`);
   check('data kept after restart', kept === tasks, `tasks=${kept}`);
 
-  // Back button: Calendar -> Today -> "press again" toast -> leaves the app.
+  // Back button: closes a sheet first, then Calendar -> Today -> "press again" toast -> leaves the app.
+  await cdp.ev(`document.querySelector('[data-act=notes]').click()`, true); await sleep(700);
+  back(); await sleep(900);
+  check('back closes an open sheet first', await cdp.ev(`return document.querySelectorAll('.sheet:not(.closing)').length === 0`) && resumed().includes(PKG));
   await cdp.ev(`document.querySelector('nav.tabs a[data-r=calendar]').click()`, true); await sleep(800);
   back(); await sleep(900);
   check('back from Calendar returns to Today', await cdp.ev(`return !!document.querySelector('.today')`), await cdp.ev(`return location.hash`));

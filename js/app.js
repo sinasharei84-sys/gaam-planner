@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { setLang, setDigits, setCalendar, t, getLang, num } from './i18n.js';
 import { setDayStart, today } from './dates.js';
-import { $, $$, esc, icon, toast, chime, haptic, closeAllSheets, setRootBack, sheetCount } from './ui.js';
+import { $, $$, esc, icon, toast, chime, haptic, closeAllSheets, closeTopSheet, setRootBack, sheetCount } from './ui.js';
 import { renderToday, unmountQuickAdd, view as todayView, openRitual } from './today.js';
 import { renderCalendar } from './calendar.js';
 import { renderHabits } from './habits.js';
@@ -134,7 +134,7 @@ async function boot() {
   applyTheme();
   await loadTimer();
   window.gaam = {
-    render, go, openSettings, inAppAlert, hold,
+    render, go, openSettings, inAppAlert, hold, nativeBack,
     // opened from the widget's + button: jump to today and open the keyboard on the quick-add field
     quickAdd: async () => {
       closeAllSheets(); todayView.day = today();
@@ -193,8 +193,22 @@ function onRootBack() {
   const d = depth(); // drop leftover guards so the next back really leaves
   if (d > 0) { draining = true; try { history.go(-d); } catch { draining = false; } }
 }
+// Android app: the system back button asks the page first (MainActivity.onBackPressed), so the
+// double-back works without relying on browser history entries (which WebView may skip).
+let lastBack = 0;
+function nativeBack() {
+  if (sheetCount()) { closeTopSheet(); return 'handled'; }
+  if (route !== 'today') { go('today'); return 'handled'; }
+  if (todayView.day && todayView.day !== today()) { todayView.day = today(); render(); return 'handled'; }
+  if (Date.now() - lastBack < 2500) { lastBack = 0; return 'exit'; }
+  lastBack = Date.now();
+  toast(t('exitAgain'), { ms: 2500 });
+  haptic(10);
+  return 'handled';
+}
 function initBack() {
   setRootBack(onRootBack);
+  if (isApp) return; // the app handles back natively (nativeBack)
   for (const ev of ['click', 'keydown']) addEventListener(ev, () => setTimeout(armGuard, 0), true);
 }
 
