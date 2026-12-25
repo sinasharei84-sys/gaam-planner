@@ -20,16 +20,20 @@ function shot(name) {
 }
 
 async function connect() {
-  let pid = '';
-  for (let i = 0; i < 30 && !pid; i++) { try { pid = sh(`adb shell pidof ${PKG}`); } catch { await sleep(1000); } }
-  sh('adb forward --remove-all || true');
-  sh(`adb forward tcp:9222 localabstract:webview_devtools_remote_${pid.split(' ')[0]}`);
-  let target;
-  for (let i = 0; i < 30 && !target; i++) {
-    try { target = (await (await fetch('http://127.0.0.1:9222/json')).json()).find(t => t.type === 'page' && t.url.includes('appassets')); } catch { }
-    if (!target) await sleep(1000);
+  // After a restart the old process can linger for a moment: look the pid up again on every round.
+  let target, pid = '';
+  for (let round = 0; round < 4 && !target; round++) {
+    pid = '';
+    for (let i = 0; i < 30 && !pid; i++) { try { pid = sh(`adb shell pidof ${PKG}`); } catch { await sleep(1000); } }
+    sh('adb forward --remove-all || true');
+    try { sh(`adb forward tcp:9222 localabstract:webview_devtools_remote_${pid.split(' ').pop()}`); } catch { }
+    for (let i = 0; i < 12 && !target; i++) {
+      try { target = (await (await fetch('http://127.0.0.1:9222/json')).json()).find(t => t.type === 'page' && t.url.includes('appassets')); } catch { }
+      if (!target) await sleep(1000);
+    }
+    if (!target) console.log(`connect: no page yet (round ${round + 1}, pid ${pid})`);
   }
-  if (!target) throw new Error('WebView page not found');
+  if (!target) { try { console.log('crash log:\n' + sh('adb logcat -d -b crash | tail -40')); } catch { } throw new Error('WebView page not found'); }
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0; const wait = new Map();
