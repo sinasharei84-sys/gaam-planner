@@ -137,6 +137,27 @@ export function sheet({ title = '', body = '', foot = '', full = false, onClose,
 export const closeAllSheets = () => [...stack].reverse().forEach(s => s.close());
 export const closeTopSheet = () => stack[stack.length - 1]?.close();
 
+// Keep a short line on one line: shrink the font a little (down to `min` px) until it fits.
+// If it still doesn't fit, wrap it into two balanced lines, so the second line is never one stray word.
+export function fitLine(el, { min = 12 } = {}) {
+  if (!el) return;
+  let lastW = -1;
+  const fit = (force) => {
+    if (!el.isConnected) { ro.disconnect(); return; }
+    const w = el.clientWidth;
+    if (!force && w === lastW) return;
+    lastW = w;
+    el.classList.remove('two'); el.style.fontSize = '';
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 1 && fs > min) { fs = Math.max(min, fs - 0.5); el.style.fontSize = fs + 'px'; }
+    if (el.scrollWidth > el.clientWidth + 1) { el.style.fontSize = ''; el.classList.add('two'); }
+  };
+  const ro = new ResizeObserver(() => fit());
+  ro.observe(el.parentElement || el);
+  fit(true);
+  document.fonts?.ready.then(() => fit(true));
+}
+
 // Choice dialog -> Promise<value|null>
 export function choose({ title, text = '', options }) {
   return new Promise(res => {

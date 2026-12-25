@@ -8,7 +8,7 @@ import { notifPermission, askNotif, notify, buildIcs } from './reminders.js';
 import { isApp, A } from './native.js';
 import { idb } from './db.js';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 const PALETTES = [['lagoon', '#0e9488'], ['indigo', '#4f46e5'], ['ocean', '#1c7ed6'], ['forest', '#2b8a3e'], ['sunset', '#e8590c'], ['rose', '#d6336c'], ['graphite', '#343a40']];
 
 const seg = (name, val, opts) => `<div class="seg" role="group" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(val) === String(v)}">${esc(l)}</button>`).join('')}</div>`;

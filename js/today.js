@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { t, num, fmtDate, fmtTime, fmtDur, fmtDurShort, dayNum, dirOf, getLang, cal } from './i18n.js';
 import { today, addDays, weekday, diffDays, calParts } from './dates.js';
-import { $, $$, esc, icon, sheet, choose, pickDate, toast, haptic, chime, confetti, xpFly, weekdayOrder } from './ui.js';
+import { $, $$, esc, icon, sheet, choose, pickDate, toast, haptic, chime, confetti, xpFly, weekdayOrder, fitLine } from './ui.js';
 import { parseQuick } from './quickadd.js';
 
 export const view = { day: null };
@@ -134,6 +134,7 @@ export async function renderToday(el, { syncDot }) {
 
     ${showPlan ? `<button class="cta" data-act="plan">${icon('moonstar')}<span><b>${esc(t(k === tk ? 'planTomorrow' : 'planToday'))}</b><small>${esc(t('ctaSub'))}</small></span>${icon(fa ? 'left' : 'right')}</button>` : ''}
   </section>`;
+  fitLine($('.hero .nudge span', el));
 
   bind(el, k, { tasks: [...tasks, ...overdue], top3, rest, overdue, future, habits: hDue, logs });
   mountQuickAdd(k);

@@ -36,6 +36,15 @@ export async function renderStats(el, { syncDot }) {
     const extra = bucket === 1 && days[0] ? ' · ' + t('ofPts', { a: num(days[0].xp), b: num(days[0].possible) }) + ' · ' + num(days[0].done) + '/' + num(days[0].total) : (bucket > 1 ? (getLang() === 'fa' ? ' (میانگین)' : ' (avg)') : '');
     return { short: short(g), v, tip: t('barTip', { d: label(g), v: pc(v) + extra }) };
   });
+  // points per day: what you earned (solid) against what that day's plan was worth (faint); weekly buckets sum
+  const ptsData = groups.map(g => {
+    const v = sum(g, 'xp'), pos = sum(g, 'possible');
+    const extra = bucket > 1 ? ' ' + t('weekTotal') : (pos ? ' · ' + pc(100 * v / pos) : '');
+    return { short: short(g), v, g: pos, tip: t('barTip', { d: label(g), v: t('ofPts', { a: num(v), b: num(pos) }) + extra }) };
+  });
+  // average over finished days (or weeks) only: today is still in progress
+  const hasPts = ptsData.some(d => d.g > 0 || d.v > 0);
+  const ptsAvg = (() => { const p = ptsData.filter((d, i) => d.g > 0 && !groups[i].includes(tk)); return p.length ? p.reduce((a, d) => a + d.v, 0) / p.length : 0; })();
   const fData = groups.map(g => { const v = sum(g, 'focusMin'); return { short: short(g), v, tip: t('barTip', { d: label(g), v: fmtDur(v) }) }; });
 
   // weekday productivity (avg XP)
@@ -75,6 +84,8 @@ export async function renderStats(el, { syncDot }) {
       <div class="card kbox"><small>${esc(t('bestStreak'))}</small><b class="num">${num(streak.best)}</b><small>${esc(t('streak'))}: ${num(streak.cur)}</small></div>
     </div>
     <div class="card"><div class="ctitle"><h3>${esc(t('dayScore'))}</h3><small>${esc(t('chartHint'))}</small></div><div id="cXp"></div></div>
+    <div class="card"><div class="ctitle"><h3>${esc(t('dayPoints'))}</h3><small>${esc(t('chartHint'))}</small></div><div id="cPts"></div>
+      ${hasPts ? `<div class="legend"><span><i style="background:var(--acc)"></i>${esc(t('ptsEarned'))}</span><span><i style="background:color-mix(in srgb,var(--acc) 22%,transparent)"></i>${esc(t('ptsPlanned'))}</span>${ptsAvg ? `<span><i class="ln"></i>${esc(t('avgLine'))} <b class="num">${num(Math.round(ptsAvg))}</b></span>` : ''}</div>` : ''}</div>
     <div class="card"><div class="ctitle"><h3>${esc(t('focusPerDay'))}</h3></div><div id="cF"></div></div>
     <div class="card"><div class="ctitle"><h3>${esc(t('estVsActual'))}</h3></div>
       ${pairs.length ? `<div class="legend"><span><i style="background:color-mix(in srgb,var(--ink2) 45%,transparent)"></i>${esc(t('estimated'))}</span><span><i style="background:var(--acc)"></i>${esc(t('actual'))}</span></div>
@@ -89,6 +100,8 @@ export async function renderStats(el, { syncDot }) {
     barChart($('#cXp', el), xpData, { goal: 80, label: t('dayScore') });
     barChart($('#cF', el), fData, { label: t('focusPerDay') });
   } else { $('#cXp', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`; $('#cF', el).innerHTML = ''; }
+  if (hasPts) barChart($('#cPts', el), ptsData, { avg: ptsAvg, label: t('dayPoints') });
+  else $('#cPts', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`;
   if (all.length >= 7) barChart($('#cW', el), wdData, { label: t('byWeekday'), height: 140 });
   else $('#cW', el).innerHTML = `<p class="hint">${esc(t('noData'))}</p>`;
   el.onclick = e => {

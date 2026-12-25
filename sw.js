@@ -1,5 +1,5 @@
 // Offline-first service worker: the whole app (code, fonts, icons, sync library) is cached on install.
-const VERSION = 'gaam-v1.4.0';
+const VERSION = 'gaam-v1.5.0';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/dates.js', 'js/i18n.js', 'js/store.js', 'js/quickadd.js', 'js/sync.js', 'js/reminders.js',
