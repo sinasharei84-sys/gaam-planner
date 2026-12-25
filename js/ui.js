@@ -140,7 +140,7 @@ export const closeTopSheet = () => stack[stack.length - 1]?.close();
 // Keep a short line on one line: shrink the font a little (down to `min` px) until it fits.
 // If it still doesn't fit, wrap it into two balanced lines, so the second line is never one stray word.
 export function fitLine(el, { min = 12 } = {}) {
-  if (!el) return;
+  if (!el) return { destroy() {} };
   let lastW = -1;
   const fit = (force) => {
     if (!el.isConnected) { ro.disconnect(); return; }
@@ -155,7 +155,8 @@ export function fitLine(el, { min = 12 } = {}) {
   const ro = new ResizeObserver(() => fit());
   ro.observe(el.parentElement || el);
   fit(true);
-  document.fonts?.ready.then(() => fit(true));
+  document.fonts?.ready.then(() => el.isConnected && fit(true));
+  return { destroy: () => ro.disconnect() };
 }
 
 // Choice dialog -> Promise<value|null>

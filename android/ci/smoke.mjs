@@ -33,7 +33,12 @@ async function connect() {
     }
     if (!target) console.log(`connect: no page yet (round ${round + 1}, pid ${pid})`);
   }
-  if (!target) { try { console.log('crash log:\n' + sh('adb logcat -d -b crash | tail -40')); } catch { } throw new Error('WebView page not found'); }
+  if (!target) {
+    for (const c of ['adb devices', `adb shell ps -A | grep -iE "gaam|webview|sandboxed" || true`, `adb shell dumpsys activity activities | grep -E "topResumed|ResumedActivity|gaam" | head -8 || true`,
+      'adb logcat -d -b crash | tail -40', `adb logcat -d -t 600 | grep -iE "gaam|ActivityManager|ActivityTaskManager|lmkd|lowmemory|AndroidRuntime|Render process|chromium|cr_" | tail -90`])
+      try { console.log(`DIAG $ ${c}\n` + sh(c)); } catch (e) { console.log(`DIAG $ ${c} failed: ${String(e.message).slice(0, 300)}`); }
+    throw new Error('WebView page not found');
+  }
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0; const wait = new Map();
@@ -148,7 +153,7 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   check('second back leaves the app', !resumed().includes(PKG), resumed().replace(/\s+/g, ' ').slice(0, 140));
 
   // Widget + button opens quick add.
-  sh(`adb shell am start -W -n ${PKG}/.MainActivity --es action add`); await sleep(2500);
+  console.log('DIAG widget add start:', sh(`adb shell am start -W -n ${PKG}/.MainActivity --es action add`).replace(/\s+/g, ' ')); await sleep(2500);
   try { cdp.close(); } catch { }
   cdp = await connect();
   const focused = await cdp.ev(`return document.activeElement?.id || ''`);

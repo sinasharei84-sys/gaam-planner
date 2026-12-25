@@ -8,6 +8,7 @@ import { parseQuick } from './quickadd.js';
 export const view = { day: null };
 let root = null;
 let renderToken = 0;
+let nudgeFit = null; // one-line fit for the message under the score card (replaced on every render)
 
 const tierName = n => t('t' + n);
 const pctTxt = v => num(Math.round(v * 100)) + (getLang() === 'fa' ? '٪' : '%');
@@ -134,7 +135,7 @@ export async function renderToday(el, { syncDot }) {
 
     ${showPlan ? `<button class="cta" data-act="plan">${icon('moonstar')}<span><b>${esc(t(k === tk ? 'planTomorrow' : 'planToday'))}</b><small>${esc(t('ctaSub'))}</small></span>${icon(fa ? 'left' : 'right')}</button>` : ''}
   </section>`;
-  fitLine($('.hero .nudge span', el));
+  nudgeFit?.destroy(); nudgeFit = fitLine($('.hero .nudge span', el));
 
   bind(el, k, { tasks: [...tasks, ...overdue], top3, rest, overdue, future, habits: hDue, logs });
   mountQuickAdd(k);
