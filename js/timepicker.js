@@ -7,12 +7,13 @@ import { today, addDays, dateAt } from './dates.js';
 import { isApp, A, notifStatus } from './native.js';
 
 const ROW = 52;      // px per number (CSS .wheel .wi uses the same height)
-const COPIES = 41;   // the list is repeated; scrolling far is silently moved back to the middle copy
+const REACH = 20000; // px of list on each side of the middle: more than several strong flings in a row travel
 const pad2 = n => String(n).padStart(2, '0');
 
 // A single wheel. count values, endless when loop; index = starting value.
 function wheel(col, { count, loop = true, index = 0, text, label, valueText, onChange }) {
-  const copies = loop ? COPIES : 1, mid = loop ? Math.floor(COPIES / 2) : 0;
+  // the list is repeated just enough times; after a fling it is silently moved back to the middle copy
+  const side = loop ? Math.ceil(REACH / (count * ROW)) : 0, copies = 2 * side + 1, mid = side;
   let html = '';
   for (let c = 0; c < copies; c++) for (let i = 0; i < count; i++) html += `<div class="wi" data-k="${c * count + i}">${esc(text(i))}</div>`;
   col.innerHTML = `<div class="wheel" tabindex="0" role="spinbutton" aria-label="${esc(label)}"${col.dataset.c === 'h' ? ' autofocus' : ''}>${html}</div>`;
@@ -47,7 +48,7 @@ function wheel(col, { count, loop = true, index = 0, text, label, valueText, onC
   const recentre = () => {
     if (!loop) return;
     const k = kNow();
-    if (Math.abs(Math.floor(k / count) - mid) > 4) w.scrollTop = (mid * count + val(k)) * ROW;
+    if (Math.abs(Math.floor(k / count) - mid) > Math.max(1, side >> 1)) w.scrollTop = (mid * count + val(k)) * ROW;
   };
   w.addEventListener('scroll', () => {
     if (!raf) raf = requestAnimationFrame(paint);

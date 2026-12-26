@@ -195,7 +195,13 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   const ps = await sheetState();
   console.log('DIAG picker sheet state:', ps);
   check('Persian picker is on screen (sheet slid in)', ps.includes('"onScreen":true'), ps.slice(0, 200));
+  // what's really on the screen: compare with the shot before the picker opened (retry to tell "slow" from "never")
+  const screenDiff = () => Number(sh(`python3 -c "from PIL import Image, ImageChops, ImageStat; a=Image.open('/tmp/app-fa-dark.png').convert('L'); b=Image.open('/tmp/picker-fa-dark.png').convert('L'); print(round(ImageStat.Stat(ImageChops.difference(a,b)).mean[0],2))"`));
+  const tShot = Date.now();
   shot('picker-fa-dark');
+  let dpx = screenDiff();
+  for (let i = 0; i < 6 && dpx < 4; i++) { await sleep(1000); shot('picker-fa-dark'); dpx = screenDiff(); }
+  check('Persian picker visible on the real screen', dpx >= 4, `mean pixel change ${dpx}, after ${Date.now() - tShot} ms`);
   back(); await sleep(700);
   // Leave with Home and come back the way a person does, then check again.
   sh('adb shell input keyevent 3'); await sleep(1500);
