@@ -186,6 +186,15 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   shot('app-fa-dark');
   await cdp.ev(`import('./js/timepicker.js').then(m => { m.pickTime({ value: '07:30' }); })`, true); await sleep(900);
   check('Persian picker shows the set time', await cdp.ev(`return [...document.querySelectorAll('.tpick .wheel')].map(w => w.getAttribute('aria-valuetext')).join(':')`) === '۷:۳۰');
+  const sheetState = () => cdp.ev(`const s = document.querySelector('.sheet:not(.closing)'), c = document.querySelector('.scrim:not(.closing)'); if (!s) return 'no sheet';
+    const t0 = document.timeline.currentTime; await new Promise(r => setTimeout(r, 400)); const t1 = document.timeline.currentTime;
+    const r = s.getBoundingClientRect(), cs = getComputedStyle(s);
+    return JSON.stringify({ top: Math.round(r.top), vh: innerHeight, tf: cs.transform, scrimOp: c && getComputedStyle(c).opacity,
+      anims: document.getAnimations().map(a => a.animationName + ':' + a.playState + '@' + Math.round(a.currentTime)), timeline: [Math.round(t0), Math.round(t1)],
+      nav: performance.getEntriesByType('navigation')[0]?.type, vis: document.visibilityState, focus: document.hasFocus() })`);
+  const ps = await sheetState();
+  console.log('DIAG picker sheet state:', ps);
+  check('Persian picker is on screen (sheet slid in)', /"tf":"(none|matrix\(1, 0, 0, 1, 0, 0\))"/.test(ps) && !/"top":(9\d\d|\d{4})/.test(ps), ps.slice(0, 160));
   shot('picker-fa-dark');
   back(); await sleep(700);
   // Leave with Home and come back the way a person does, then check again.
