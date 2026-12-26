@@ -110,11 +110,20 @@ export function flushNative() {
   pushWidget(0);
 }
 
+// The reminder sound chosen in Settings: Android gives each sound its own notification channel.
+let sentSound = '';
+function pushSound() {
+  const s = S.prefs.remSound || 'gaam';
+  if (s === sentSound) return;
+  try { A.setSound?.(s); sentSound = s; } catch {}
+}
+
 export function startNative() {
   if (!A) return;
   const both = () => { pushWidget(); pushReminders(); };
+  pushSound();
   S.on('change', both);
-  S.on('prefs', () => setTimeout(both, 300));
+  S.on('prefs', () => { pushSound(); setTimeout(both, 300); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushNative(); else both(); });
   addEventListener('pagehide', flushNative);
   let last = today();

@@ -49,6 +49,17 @@ public class Bridge {
     @JavascriptInterface
     public void fixBattery() { a.runOnUiThread(a::fixBattery); }
 
+    /** Reminder sound chosen in the app: gaam | chime | drop | system | silent. */
+    @JavascriptInterface
+    public void setSound(String id) { Reminders.setSound(a, id); }
+
+    /** Plays a reminder sound now: a preview in settings, or the alert in the open app (with its vibration). */
+    @JavascriptInterface
+    public void playSound(String id, boolean vibrate) { Reminders.play(a, id, vibrate); }
+
+    @JavascriptInterface
+    public void openSoundSettings() { a.runOnUiThread(a::openSoundSettings); }
+
     @JavascriptInterface
     public void testNotif(String title, String body) {
         a.runOnUiThread(() -> a.requestNotif(false));

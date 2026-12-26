@@ -4,6 +4,7 @@ import { getDay, habits, habitDue, allSeries, getRange, prefs, logsRange, logId 
 import { today, addDays, dateAt, pad, calParts, parseKey, keyOf } from './dates.js';
 import { getMeta, setMeta } from './db.js';
 import { t } from './i18n.js';
+import { currentSound } from './sound.js';
 
 let timer = null;
 let onFire = () => {};
@@ -36,7 +37,8 @@ export async function check() {
     if (now >= d.at && now - d.at < 20 * 60e3) {
       fired[d.key] = now; changed = true;
       onFire(d);
-      notify(t('reminderNow'), t('reminderBody', { t: d.title }), d.key);
+      // while the app is on screen its own alert plays the chosen sound: keep the system notification quiet
+      notify(t('reminderNow'), t('reminderBody', { t: d.title }), d.key, { silent: !document.hidden || currentSound() === 'silent' });
     }
   }
   if (changed) {
@@ -54,12 +56,14 @@ export async function askNotif() {
   if (!('Notification' in self)) return 'unsupported';
   try { return await Notification.requestPermission(); } catch { return Notification.permission; }
 }
-export async function notify(title, body, tag) {
+export async function notify(title, body, tag, { silent = false } = {}) {
   if (notifPermission() !== 'granted') return false;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) { await reg.showNotification(title, { body, tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', vibrate: [120, 60, 120], dir: 'auto' }); return true; }
-    new Notification(title, { body, tag, icon: 'icons/icon-192.png' });
+    // a silent notification may not carry a vibration pattern (the browser rejects it)
+    const o = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', dir: 'auto', ...(silent ? { silent: true } : { vibrate: [120, 60, 120] }) };
+    if (reg) { await reg.showNotification(title, o); return true; }
+    new Notification(title, { body, tag, icon: 'icons/icon-192.png', silent });
     return true;
   } catch { return false; }
 }

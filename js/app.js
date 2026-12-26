@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { setLang, setDigits, setCalendar, t, getLang, num } from './i18n.js';
 import { setDayStart, today } from './dates.js';
-import { $, $$, esc, icon, toast, chime, haptic, closeAllSheets, closeTopSheet, setRootBack, sheetCount } from './ui.js';
+import { $, $$, esc, icon, toast, haptic, closeAllSheets, closeTopSheet, setRootBack, sheetCount } from './ui.js';
 import { renderToday, unmountQuickAdd, view as todayView, openRitual } from './today.js';
 import { renderCalendar } from './calendar.js';
 import { renderHabits } from './habits.js';
@@ -11,6 +11,7 @@ import { renderStats } from './stats.js';
 import { openSettings, openSync, onboarding, syncLabel } from './settings.js';
 import * as Sync from './sync.js';
 import { startReminders } from './reminders.js';
+import { alertSound } from './sound.js';
 import { isApp, startNative, setBars, showKeyboard, flushNative } from './native.js';
 
 const app = $('#app');
@@ -123,7 +124,7 @@ function inAppAlert(d) {
   el.className = 'alertpop'; el.setAttribute('role', 'alert');
   el.innerHTML = `<div class="ic">${icon('bell')}</div><span><small>${esc(t('reminderNow'))}</small><b dir="auto">${esc(d.title)}</b></span><button class="iconbtn" aria-label="${esc(t('close'))}">${icon('x', 's')}</button>`;
   document.body.appendChild(el);
-  chime('alarm'); haptic(300);
+  alertSound(); // the chosen reminder sound (in the Android app the system notification already rings)
   el.querySelector('button').onclick = () => el.remove();
   setTimeout(() => el.remove(), 30000);
 }

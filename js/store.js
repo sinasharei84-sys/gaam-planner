@@ -6,7 +6,7 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().t
 
 export const DEFAULT_PREFS = {
   id: 'prefs', name: '', lang: 'fa', cal: 'auto', digits: true, mode: 'system', palette: 'lagoon', fontSize: 'm',
-  haptics: true, sounds: true, dayStart: 4, weekStart: 6, goal: 150, sort: 'auto', onboarded: false, u: 1,
+  haptics: true, sounds: true, remSound: 'gaam', dayStart: 4, weekStart: 6, goal: 150, sort: 'auto', onboarded: false, u: 1,
 };
 export let prefs = { ...DEFAULT_PREFS };
 export let deviceId = '';

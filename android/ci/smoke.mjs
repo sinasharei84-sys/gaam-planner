@@ -87,6 +87,16 @@ async function tapNode(re, tries = 12) {
 const ALLOW = /resource-id="com\.android\.permissioncontroller:id\/permission_allow_button"/;
 const DENY = /resource-id="com\.android\.permissioncontroller:id\/permission_deny(_and_dont_ask_again)?_button"/;
 const status = cdp => cdp.ev(`return JSON.parse(GaamAndroid.notifStatus())`);
+// the app's reminder notification channels as Android stores them (one line each, deleted ones too)
+const channels = () => { try { return sh(`adb shell dumpsys notification | grep -E "mId='reminders" || true`); } catch { return ''; } };
+const channelOf = (dump, id) => dump.split('\n').find(l => l.includes(`mId='${id}'`)) || '';
+const soundOk = (line, tune) => line.includes(`mSound=android.resource://${PKG}/raw/${tune}`) && line.includes('USAGE_NOTIFICATION_EVENT') && line.includes('mDeleted=false') && line.includes('mImportance=4');
+// tap a page element with a real finger (adb input), through the whole Android touch pipeline
+async function tapEl(cdp, sel) {
+  const g = await cdp.ev(`const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: devicePixelRatio }`);
+  const wv = findNode(uiDump(), /class="android\.webkit\.WebView"/);
+  sh(`adb shell input tap ${Math.round(g.x * g.dpr)} ${Math.round((wv ? wv[2] : 0) + g.y * g.dpr)}`);
+}
 const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); return b && !b.hidden ? b.textContent.trim() : ''`);
 
 (async () => {
@@ -96,6 +106,9 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   for (let i = 0; i < 40; i++) { if (await cdp.ev(`return !!(document.querySelector('#obGo') || document.querySelector('.today'))`)) break; await sleep(500); }
   check('app loads from bundled assets', await cdp.ev(`return location.href`).then(u => u.startsWith('https://appassets.androidplatform.net/www/')));
   check('bridge present', await cdp.ev(`return !!window.GaamAndroid && GaamAndroid.isApp()`));
+  const ch0 = channels();
+  console.log('DIAG reminder channels at start:\n' + ch0);
+  check('reminder channel rings with the Gaam tune, as a reminder sound', soundOk(channelOf(ch0, 'reminders_gaam'), 'gaam') && /mVibration=\[0, 90, 50, 90, 50, 220\]/.test(ch0), channelOf(ch0, 'reminders_gaam').replace(/\s+/g, ' ').slice(0, 260));
   check('no service worker in app', await cdp.ev(`return !(await navigator.serviceWorker?.getRegistration?.())`));
   check('Vazirmatn font loads', await cdp.ev(`await document.fonts.ready; return [...document.fonts].some(f => f.status === 'loaded')`));
 
@@ -173,6 +186,10 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   await sleep(12000);
   const notif = sh(`adb shell dumpsys notification --noredact | grep -A40 "pkg=${PKG}" | grep -m3 -E "android.title|android.text" || true`);
   check('reminder notification arrives while the app is closed', notif.includes('Gaam test'), notif.replace(/\s+/g, ' ').slice(0, 160));
+  // ... and it rang: Android's notification service played the channel's sound for it
+  const fx = sh(`adb shell dumpsys notification | grep -E "mSoundNotificationKey|mVibrateNotificationKey" || true`);
+  const rec = sh(`adb shell dumpsys notification --noredact | grep -m1 -oE "channel=reminders_[a-z]+[^)]*category=[a-z]+" || true`);
+  check('the closed-app reminder rang with the Gaam tune', fx.includes(`|${PKG}|`) && /channel=reminders_gaam/.test(rec) && /category=reminder/.test(rec), (fx + ' | ' + rec).replace(/\s+/g, ' ').slice(0, 260));
   shot('notification-closed-app');
   sh(`adb shell am start -W -n ${PKG}/.MainActivity`); await sleep(3500);
   cdp = await connect();
@@ -203,6 +220,24 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   for (let i = 0; i < 6 && dpx < 4; i++) { await sleep(1000); shot('picker-fa-dark'); dpx = screenDiff(); }
   check('Persian picker visible on the real screen', dpx >= 4, `mean pixel change ${dpx}, after ${Date.now() - tShot} ms`);
   back(); await sleep(700);
+  // Reminder sound: Settings -> Reminder sound -> tap "Chime" with a finger: the channel changes and the preview plays.
+  await cdp.ev(`document.querySelector('[data-act=settings]').click()`, true); await sleep(900);
+  await cdp.ev(`document.querySelector('[data-x=sound]').scrollIntoView({ block: 'center' })`); await sleep(400);
+  await tapEl(cdp, '[data-x=sound]'); await sleep(1000);
+  const uid = (sh(`adb shell pm list packages -U ${PKG}`).match(/uid:(\d+)/) || [])[1];
+  await tapEl(cdp, '.sndopt input[value=chime]'); await sleep(1500);
+  const stS = await status(cdp), chS = channels();
+  console.log('DIAG reminder channels after choosing Chime:\n' + chS);
+  check('choosing Chime moves reminders to a Chime channel', stS.sound === 'chime' && stS.ch === 'ok' && soundOk(channelOf(chS, 'reminders_chime'), 'chime') && channelOf(chS, 'reminders_gaam').includes('mDeleted=true'),
+    JSON.stringify(stS) + ' | ' + channelOf(chS, 'reminders_chime').replace(/\s+/g, ' ').slice(0, 200));
+  const played = sh(`adb shell dumpsys audio | grep -E "${uid}" | grep -m3 "USAGE_NOTIFICATION_EVENT" || true`);
+  check('tapping a sound plays its preview (a player in the app at notification-event usage)', !!uid && played.length > 0, played.replace(/\s+/g, ' ').slice(0, 240));
+  check('picker shows Chime chosen', await cdp.ev(`return document.querySelector('.sndopt.on input')?.value`) === 'chime');
+  shot('sound-picker-fa-dark');
+  await cdp.ev(`document.querySelector('.sndopt input[value=gaam]').click()`, true); await sleep(1200);
+  const chB = channels();
+  check('back to Gaam: its channel returns, Chime\'s is removed', (await status(cdp)).sound === 'gaam' && soundOk(channelOf(chB, 'reminders_gaam'), 'gaam') && channelOf(chB, 'reminders_chime').includes('mDeleted=true'), chB.replace(/\s+/g, ' ').slice(0, 200));
+  back(); await sleep(700); back(); await sleep(700);
   // Leave with Home and come back the way a person does, then check again.
   sh('adb shell input keyevent 3'); await sleep(1500);
   sh(`adb shell monkey -p ${PKG} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || adb shell am start -n ${PKG}/.MainActivity`); await sleep(2000);

@@ -15,7 +15,7 @@ android {
         minSdk 24
         targetSdk 34
         versionCode runNo
-        versionName "1.7.${runNo}"
+        versionName "1.8.${runNo}"
     }
 
     signingConfigs {
@@ -49,6 +49,7 @@ android {
 
     sourceSets {
         main.assets.srcDirs += [layout.buildDirectory.dir('generated/web').get().asFile]
+        main.res.srcDirs += [layout.buildDirectory.dir('generated/sounds').get().asFile]
     }
 }
 
@@ -59,4 +60,13 @@ def copyWeb = tasks.register('copyWeb', Sync) {
     }
     into layout.buildDirectory.dir('generated/web/www')
 }
-tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn copyWeb }
+// The reminder sounds (repository's sounds/ folder) become res/raw/gaam.ogg, chime.ogg, drop.ogg, so notification
+// channels can play them (the phone's own settings show the file name as the sound's title).
+def copySounds = tasks.register('copySounds', Sync) {
+    from(new File(rootProject.projectDir.parentFile, 'sounds')) {
+        include 'rem_*.ogg'
+        rename 'rem_(.*)', '$1'
+    }
+    into layout.buildDirectory.dir('generated/sounds/raw')
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn copyWeb, copySounds }

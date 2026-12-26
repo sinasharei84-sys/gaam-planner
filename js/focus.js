@@ -5,6 +5,7 @@ import { today } from './dates.js';
 import { getMeta, setMeta } from './db.js';
 import { $, $$, esc, icon, sheet, toast, haptic, chime, confetti } from './ui.js';
 import { notify } from './reminders.js';
+import { playSound } from './sound.js';
 
 const PRESETS = [15, 25, 50, 90];
 let timer = null; // {mode, taskId, start, durSec, pausedAt, pausedTotal, plannedMin}
@@ -36,7 +37,8 @@ async function complete(natural) {
       await S.addFocus(tm.taskId, tm.start, min);
       const x = fmtDur(min);
       if (natural) {
-        chime('alarm'); haptic(200); confetti();
+        if (S.prefs.sounds) playSound(); // the reminder sound, not a beep
+        haptic(200); confetti();
         toast(t('focusDone', { x }), { ms: 5000, action: t('breakTime'), onAction: () => startTimer({ mode: 'break', min: tm.plannedMin >= 50 ? 10 : 5 }) });
         notify(t('focus'), t('focusDone', { x }), 'focus');
       } else toast(t('saved') + ' · ' + fmtDur(min));

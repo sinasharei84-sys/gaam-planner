@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -137,8 +138,19 @@ public class MainActivity extends Activity {
     private boolean channelOn() {
         if (Build.VERSION.SDK_INT < 26) return true;
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(Reminders.CHANNEL);
+        NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(Reminders.channel(this));
         return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    /** Will the reminder channel make its sound? ok | muted (no sound in the phone's settings) | changed (another sound chosen there) */
+    private String channelSound() {
+        if (Build.VERSION.SDK_INT < 26) return "ok";
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        String s = Reminders.sound(this);
+        NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(Reminders.channelId(s));
+        if (ch == null || "silent".equals(s)) return "ok";
+        if (ch.getImportance() < NotificationManager.IMPORTANCE_DEFAULT || ch.getSound() == null) return "muted";
+        return Reminders.sameSound(this, s, ch.getSound()) ? "ok" : "changed";
     }
 
     /** Can the system dialog still be shown? (Android stops showing it after the user says no twice.) */
@@ -147,20 +159,41 @@ public class MainActivity extends Activity {
                 && (!Store.prefs(this).getBoolean("askedNotif", false) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
     }
 
-    /** What reminders need to reach the phone while the app is closed: {notif, canAsk, battery, exact}. */
+    /**
+     * What reminders need to reach the phone while the app is closed, and to be heard:
+     * {notif, canAsk, battery, exact, sound, ch (channelSound), vol (notification volume), ringer (normal|vibrate|silent), dnd}.
+     */
     String notifStatus() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         PowerManager pm = getSystemService(PowerManager.class);
         AlarmManager am = getSystemService(AlarmManager.class);
+        AudioManager au = getSystemService(AudioManager.class);
         boolean on = notifPermission() && (nm == null || nm.areNotificationsEnabled()) && channelOn();
+        int ringer = au == null ? AudioManager.RINGER_MODE_NORMAL : au.getRingerMode();
         try {
             return new JSONObject()
                     .put("notif", on)
                     .put("canAsk", canAskNotif())
                     .put("battery", pm == null || pm.isIgnoringBatteryOptimizations(getPackageName()))
                     .put("exact", Build.VERSION.SDK_INT < 31 || am == null || am.canScheduleExactAlarms())
+                    .put("sound", Reminders.sound(this))
+                    .put("ch", channelSound())
+                    .put("vol", au == null ? 1 : au.getStreamVolume(AudioManager.STREAM_NOTIFICATION))
+                    .put("ringer", ringer == AudioManager.RINGER_MODE_SILENT ? "silent" : ringer == AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "normal")
+                    .put("dnd", nm != null && nm.getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL)
                     .toString();
         } catch (Exception e) { return "null"; }
+    }
+
+    /** The reminder channel's page in the phone's settings (its sound, vibration, pop-up style). */
+    void openSoundSettings() {
+        Intent i = Build.VERSION.SDK_INT >= 26
+                ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID, Reminders.channel(this))
+                : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+        try { startActivity(i); }
+        catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+        }
     }
 
     /** Turn notifications on: the system dialog if Android still allows it, otherwise the app's notification settings. */
@@ -172,7 +205,7 @@ public class MainActivity extends Activity {
         }
         Intent i;
         if (Build.VERSION.SDK_INT >= 26 && notifPermission() && !channelOn())
-            i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID, Reminders.CHANNEL);
+            i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID, Reminders.channel(this));
         else if (Build.VERSION.SDK_INT >= 26)
             i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
         else i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
