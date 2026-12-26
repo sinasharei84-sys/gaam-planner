@@ -158,8 +158,15 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   await sleep(800);
   cdp.close();
   sh('adb shell input keyevent 3'); await sleep(1200);
-  sh(`adb shell am kill ${PKG}`); await sleep(1500);
+  // End the process the way Android does for a closed app in the background (not "Force stop", which
+  // would also cancel its alarms): as the app's own user (the test build is debuggable), then check it's gone.
+  const livePid = pidOf();
+  try { sh(`adb shell am kill ${PKG}`); } catch { }
+  await sleep(800);
+  if (pidOf()) for (const pid of pidOf().split(/\s+/)) { try { sh(`adb shell run-as ${PKG} kill -9 ${pid}`); } catch (e) { console.log('kill:', String(e.message).slice(0, 120)); } }
+  await sleep(1200);
   const deadPid = pidOf();
+  console.log('DIAG process before/after kill:', livePid, '->', deadPid || '(none)');
   const alarmsAfterKill = sh(`adb shell dumpsys alarm | grep -c "${PKG}" || true`);
   check('app process is gone (app closed)', deadPid === '', `pid="${deadPid}" alarm lines=${alarmsAfterKill}`);
   check('reminders stay scheduled with the app closed', Number(alarmsAfterKill) >= 2, `alarm lines=${alarmsAfterKill}`);
