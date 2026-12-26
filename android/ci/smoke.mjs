@@ -73,6 +73,21 @@ const alive = cdp => cdp.ev(`const s = performance.now(); let n = 0; await Promi
 const kb = () => { try { return sh('adb shell dumpsys input_method | grep -m1 -o "mInputShown=[a-z]*"'); } catch { return '?'; } };
 const back = () => sh('adb shell input keyevent 4');
 const resumed = () => { try { return sh('adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity"'); } catch { return ''; } };
+const pidOf = () => { try { return sh(`adb shell pidof ${PKG}`); } catch { return ''; } };
+const uiDump = () => { try { return sh('adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml'); } catch { return ''; } };
+// centre of the first on-screen node whose attributes match re
+const findNode = (xml, re) => {
+  for (const n of xml.match(/<node [^>]*>/g) || []) if (re.test(n)) { const m = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); if (m) return [(+m[1] + +m[3]) / 2, (+m[2] + +m[4]) / 2, +m[2]]; }
+  return null;
+};
+async function tapNode(re, tries = 12) {
+  for (let i = 0; i < tries; i++) { const p = findNode(uiDump(), re); if (p) { sh(`adb shell input tap ${p[0]} ${p[1]}`); return true; } await sleep(700); }
+  return false;
+}
+const ALLOW = /resource-id="com\.android\.permissioncontroller:id\/permission_allow_button"/;
+const DENY = /resource-id="com\.android\.permissioncontroller:id\/permission_deny(_and_dont_ask_again)?_button"/;
+const status = cdp => cdp.ev(`return JSON.parse(GaamAndroid.notifStatus())`);
+const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); return b && !b.hidden ? b.textContent.trim() : ''`);
 
 (async () => {
   sh(`adb shell am start -W -n ${PKG}/.MainActivity`);
@@ -88,6 +103,39 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   await cdp.ev(`document.querySelector('#obGo')?.click()`, true); await sleep(600);
   await cdp.ev(`document.querySelector('.sheet [data-close]')?.click()`, true); await sleep(400);
   await cdp.ev(`const S = await import('./js/store.js'); await S.savePrefs({ lang: 'en', mode: 'light' });`); await sleep(800);
+  // Reminders with a fresh install: notifications are not allowed yet (installed without -g, like a real phone).
+  const st0 = await status(cdp);
+  check('fresh install: notifications not allowed yet', st0.notif === false && st0.canAsk === true, JSON.stringify(st0));
+  await cdp.ev(`import('./js/timepicker.js').then(m => { window.__pick = m.pickTime({}); })`, true); await sleep(900);
+  const devTime = sh('adb shell date +%H:%M'); // device clock, same zone as the page
+  const wheelTime = await cdp.ev(`return [...document.querySelectorAll('.tpick .wheel')].map(w => w.getAttribute('aria-valuenow'))`);
+  const toMin = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  const h24 = (+wheelTime[0] + (wheelTime[2] === '1' ? 12 : 0)) % 24, pickMin = h24 * 60 + +wheelTime[1];
+  check('time picker opens at the current time', Math.abs(pickMin - toMin(devTime)) <= 1 || Math.abs(pickMin - toMin(devTime)) >= 1439, `device ${devTime}, wheels ${wheelTime.join(':')}`);
+  const warn0 = await health(cdp);
+  check('picker says notifications are off, with a fix button', /Notifications are off/.test(warn0), warn0);
+  // a real finger swipe on the minute wheel (adb input, through the whole Android touch pipeline)
+  const geo = await cdp.ev(`const r = document.querySelector('[data-c=m] .wheel').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, dpr: devicePixelRatio }`);
+  const wv = findNode(uiDump(), /class="android\.webkit\.WebView"/);
+  const top = wv ? wv[2] : 0, X = Math.round(geo.x * geo.dpr), Y = Math.round(top + geo.y * geo.dpr), R = Math.round(52 * geo.dpr);
+  const m0 = await cdp.ev(`return +document.querySelector('[data-c=m] .wheel').getAttribute('aria-valuenow')`);
+  sh(`adb shell input swipe ${X} ${Y + R} ${X} ${Y - 2 * R} 600`); await sleep(1500);
+  const m1 = await cdp.ev(`return +document.querySelector('[data-c=m] .wheel').getAttribute('aria-valuenow')`);
+  check('finger swipe turns the minute wheel', m1 !== m0, `minute ${m0} -> ${m1}`);
+  shot('picker-en-light');
+  // "Turn on" -> system dialog -> Don't allow (what happens when someone dismisses it) ...
+  await cdp.ev(`document.querySelector('.thealth [data-fix=notif]').click()`, true);
+  const denied = await tapNode(DENY); await sleep(1200);
+  const st1 = await status(cdp);
+  check('after "Don\'t allow" the picker still offers to turn notifications on', denied && st1.notif === false && /Notifications are off/.test(await health(cdp)), JSON.stringify(st1));
+  // ... then "Turn on" again shows the dialog a second time -> Allow
+  await cdp.ev(`document.querySelector('.thealth [data-fix=notif]').click()`, true);
+  const allowed = await tapNode(ALLOW); await sleep(1500);
+  const st2 = await status(cdp);
+  const warn2 = await health(cdp);
+  check('second "Turn on" asks again; after Allow the warning goes away', allowed && st2.notif === true && !/Notifications are off/.test(warn2), JSON.stringify(st2) + ' | ' + warn2);
+  await cdp.ev(`document.querySelector('.sheet:not(.closing) [data-close]')?.click()`, true); await sleep(500);
+
   for (const s of ['Monthly report !! @23:50', 'Gym ! @23:55', 'Buy bread', 'Read 20 pages']) await type(cdp, s);
   await cdp.ev(`const S = await import('./js/store.js'); await S.save('habits', [{ id: 'h1', name: 'Water', type: 'count', target: 8, order: 1, rem: '07:00', days: [], created: '2020-01-01', color: '#1c7ed6' }, { id: 'h2', name: 'Stretch', type: 'check', order: 2, days: [], created: '2020-01-01', color: '#ae3ec9' }]); const D = await import('./js/dates.js'); const hs = await S.habits(); await S.setHabit(hs.find(h => h.id === 'h2'), D.today(), 1);`).catch(e => console.log('habit seed:', e.message));
   await cdp.ev(`document.querySelectorAll('.task .chk')[2]?.click()`, true); await sleep(1800);
@@ -105,11 +153,23 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   const alarms = sh(`adb shell dumpsys alarm | grep -c "${PKG}" || true`);
   check('reminders scheduled as system alarms', Number(alarms) >= 2, `alarm lines=${alarms}`);
 
-  // Test notification through the alarm clock.
+  // Test reminder with the app closed: schedule (10 s), leave with Home, kill the app's process, wait.
   await cdp.ev(`GaamAndroid.testNotif('Gaam test', 'It works')`);
-  await sleep(9000);
+  await sleep(800);
+  cdp.close();
+  sh('adb shell input keyevent 3'); await sleep(1200);
+  sh(`adb shell am kill ${PKG}`); await sleep(1500);
+  const deadPid = pidOf();
+  const alarmsAfterKill = sh(`adb shell dumpsys alarm | grep -c "${PKG}" || true`);
+  check('app process is gone (app closed)', deadPid === '', `pid="${deadPid}" alarm lines=${alarmsAfterKill}`);
+  check('reminders stay scheduled with the app closed', Number(alarmsAfterKill) >= 2, `alarm lines=${alarmsAfterKill}`);
+  await sleep(12000);
   const notif = sh(`adb shell dumpsys notification --noredact | grep -A40 "pkg=${PKG}" | grep -m3 -E "android.title|android.text" || true`);
-  check('notification shown', notif.includes('Gaam test'), notif.replace(/\s+/g, ' ').slice(0, 160));
+  check('reminder notification arrives while the app is closed', notif.includes('Gaam test'), notif.replace(/\s+/g, ' ').slice(0, 160));
+  shot('notification-closed-app');
+  sh(`adb shell am start -W -n ${PKG}/.MainActivity`); await sleep(3500);
+  cdp = await connect();
+  for (let i = 0; i < 40; i++) { if (await cdp.ev(`return !!document.querySelector('.today')`)) break; await sleep(500); }
 
   // Persian, dark.
   const a1 = await alive(cdp);
@@ -117,6 +177,10 @@ const resumed = () => { try { return sh('adb shell dumpsys activity activities |
   await cdp.ev(`const S = await import('./js/store.js'); await S.savePrefs({ lang: 'fa', mode: 'dark' });`); await sleep(1500);
   console.log('DIAG scheme after prefs:', await cdp.ev(`return document.documentElement.dataset.scheme + ' ' + document.documentElement.lang`), await alive(cdp));
   shot('app-fa-dark');
+  await cdp.ev(`import('./js/timepicker.js').then(m => { m.pickTime({ value: '07:30' }); })`, true); await sleep(900);
+  check('Persian picker shows the set time', await cdp.ev(`return [...document.querySelectorAll('.tpick .wheel')].map(w => w.getAttribute('aria-valuetext')).join(':')`) === '۷:۳۰');
+  shot('picker-fa-dark');
+  back(); await sleep(700);
   // Leave with Home and come back the way a person does, then check again.
   sh('adb shell input keyevent 3'); await sleep(1500);
   sh(`adb shell monkey -p ${PKG} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || adb shell am start -n ${PKG}/.MainActivity`); await sleep(2000);

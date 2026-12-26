@@ -11,7 +11,7 @@ import { renderStats } from './stats.js';
 import { openSettings, openSync, onboarding, syncLabel } from './settings.js';
 import * as Sync from './sync.js';
 import { startReminders } from './reminders.js';
-import { isApp, startNative, setBars, showKeyboard } from './native.js';
+import { isApp, startNative, setBars, showKeyboard, flushNative } from './native.js';
 
 const app = $('#app');
 const ROUTES = { today: renderToday, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, stats: renderStats };
@@ -134,7 +134,7 @@ async function boot() {
   applyTheme();
   await loadTimer();
   window.gaam = {
-    render, go, openSettings, inAppAlert, hold, nativeBack,
+    render, go, openSettings, inAppAlert, hold, nativeBack, flushNative,
     // opened from the widget's + button: jump to today and open the keyboard on the quick-add field
     quickAdd: async () => {
       closeAllSheets(); todayView.day = today();

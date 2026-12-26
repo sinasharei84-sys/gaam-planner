@@ -499,6 +499,7 @@ details.routines[open] > summary { margin-bottom: 8px; }
 .obtiers .t2 b { color: var(--p2); } .obtiers .t3 b { color: var(--p1); }
 
 /* ---------- v1.3: no scrollbar line at the side; scrolling works the same ---------- */
+[hidden] { display: none !important; } /* the attribute always wins over display rules */
 html, body, * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
@@ -527,3 +528,28 @@ textarea.inp.nedit { width: 100%; min-height: 45vh; resize: none; line-height: 1
 .sheet header .iconbtn[aria-pressed="true"] { color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
 .searchres .grp { list-style: none; font-size: .8em; font-weight: 700; color: var(--ink2); padding: 10px 4px 4px; }
 .searchres .note { margin-bottom: 8px; }
+
+/* --- v1.7: wheel time picker (one way to set any time) --- */
+.timebtn { display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--ink); font: inherit; font-weight: 650; font-variant-numeric: tabular-nums; }
+.timebtn .i { color: var(--acc); flex: none; }
+.timebtn.empty { color: var(--ink2); font-weight: 500; }
+.timebtn.empty .i { color: var(--ink2); }
+.timebtn:focus-visible { border-color: var(--acc); }
+.field .row .timebtn { flex: 1; min-width: 0; }
+.tpick { position: relative; display: flex; justify-content: center; align-items: center; gap: 2px; height: 260px; margin: 6px auto 4px; max-width: 340px; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.tband { position: absolute; inset-inline: 10px; top: 50%; height: 58px; transform: translateY(-50%); border-radius: 18px; background: var(--surface2); pointer-events: none; }
+.tcol { position: relative; width: 88px; height: 100%; }
+.tcol.ap { width: 72px; margin-inline-start: 6px; }
+.tsep { position: relative; z-index: 1; font-size: 36px; font-weight: 700; line-height: 1; color: var(--ink); padding-bottom: 6px; }
+.wheel { position: relative; height: 100%; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; padding: 104px 0; box-sizing: border-box; outline: none; touch-action: pan-y;
+  -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
+.wheel .wi { height: 52px; display: grid; place-items: center; scroll-snap-align: center; font-size: 40px; font-weight: 700; line-height: 1; color: var(--ink); opacity: .1; transform: scale(.5);
+  font-variant-numeric: tabular-nums; will-change: transform, opacity; cursor: pointer; }
+.wheel .wi.on { color: var(--ink); }
+.tcol.ap .wi { font-size: 24px; letter-spacing: .02em; }
+.wheel:focus-visible { border-radius: 14px; box-shadow: inset 0 0 0 2px var(--acc); }
+.tnext { text-align: center; color: var(--ink2); margin: 4px 0 0; font-size: .92em; min-height: 1.55em; }
+.thealth { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, #f59f00 13%, var(--surface)); color: var(--ink); font-size: .88em; line-height: 1.5; }
+.thealth .i { color: #e67700; flex: none; }
+.thealth span { flex: 1; }
+.thealth .btn { flex: none; }

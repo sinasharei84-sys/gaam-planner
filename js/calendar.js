@@ -4,6 +4,7 @@ import { t, num, fmtMonth, fmtDate, fmtTime, fmtDurShort, dirOf, getLang, cal } 
 import { today, addDays, monthStart, monthEnd, shiftMonth, rangeKeys, weekday } from './dates.js';
 import { $, $$, esc, icon, sheet, monthGrid, choose, toast, weekdayOrder, haptic } from './ui.js';
 import { view as todayView } from './today.js';
+import { timeButton, bindTimeButton } from './timepicker.js';
 
 let month = null, monthCal = null;
 let sel = null, seenDay = null;
@@ -114,14 +115,15 @@ async function editRoutine(s) {
     <div class="field"><span class="lbl">${esc(t('repeat'))}</span><div class="tag">${icon('repeat', 'xs')} ${esc(ruleText(f.rule))}</div></div>
     <div class="field"><span class="lbl">${esc(t('prio'))}</span><div class="seg prio">${[1, 2, 3, 0].map(p => `<button type="button" data-p="${p}" data-v="${p}" aria-pressed="${f.prio === p}">${esc(t('p' + p))}</button>`).join('')}</div></div>
     <div class="row"><div class="field grow"><label for="rsE">${esc(t('estimate'))} (${esc(t('minutes'))})</label><input id="rsE" type="number" min="0" max="1440" class="inp" value="${f.est || ''}"></div>
-    <div class="field grow"><label for="rsR">${esc(t('reminder'))}</label><input id="rsR" type="time" class="inp" dir="ltr" value="${esc(f.rem)}"></div></div>
+    <div class="field grow"><label for="rsR">${esc(t('reminder'))}</label>${timeButton('rsR', f.rem)}</div></div>
     <p class="hint">${esc(t('wholeSeries'))}</p>`,
     foot: `<button class="btn danger" data-del>${icon('trash', 's')}</button><button class="btn pri" data-save>${esc(t('save'))}</button>` });
   $$('[data-p]', sh.el).forEach(b => b.onclick = () => { f.prio = +b.dataset.p; $$('[data-p]', sh.el).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
   $('[data-del]', sh.el).setAttribute('aria-label', t('delete'));
+  bindTimeButton($('#rsR', sh.el));
   $('[data-save]', sh.el).onclick = async () => {
     const title = $('#rsT', sh.el).value.trim(); if (!title) return toast(t('titleRequired'), { type: 'err' });
-    const fields = { title, prio: f.prio, est: parseInt($('#rsE', sh.el).value, 10) || 0, rem: $('#rsR', sh.el).value || '', notes: f.notes, steps: s.steps || [], repeat: s.rule, cal: s.cal };
+    const fields = { title, prio: f.prio, est: parseInt($('#rsE', sh.el).value, 10) || 0, rem: $('#rsR', sh.el).dataset.v || '', notes: f.notes, steps: s.steps || [], repeat: s.rule, cal: s.cal };
     await S.editSeriesFrom({ seriesId: s.id, date: today() > s.start ? today() : s.start, id: '' }, fields);
     sh.close(); toast(t('saved'));
   };

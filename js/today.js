@@ -4,6 +4,7 @@ import { t, num, fmtDate, fmtTime, fmtDur, fmtDurShort, dayNum, dirOf, getLang, 
 import { today, addDays, weekday, diffDays, calParts } from './dates.js';
 import { $, $$, esc, icon, sheet, choose, pickDate, toast, haptic, chime, confetti, xpFly, weekdayOrder, fitLine } from './ui.js';
 import { parseQuick } from './quickadd.js';
+import { timeButton, setTimeButton, bindTimeButton } from './timepicker.js';
 
 export const view = { day: null };
 let root = null;
@@ -490,7 +491,7 @@ export async function openEditor(task, { date } = {}) {
       <div class="field"><span class="lbl" id="le">${esc(t('estimate'))}</span><div class="chips" role="group" aria-labelledby="le">${ESTS.map(m => `<button type="button" data-est="${m}" aria-pressed="${f.est === m}">${esc(fmtDurShort(m))}</button>`).join('')}
         <input type="number" inputmode="numeric" min="0" max="1440" class="inp" id="edEst" style="width:96px;padding:6px 10px" aria-label="${esc(t('estimate') + ' (' + t('minutes') + ')')}" placeholder="${esc(t('custom'))}" value="${f.est && !ESTS.includes(f.est) ? f.est : ''}"></div>
         ${tracked ? `<p class="hint" style="margin:8px 2px 0">${esc(f.est ? t('tracked', { a: fmtDur(tracked), e: fmtDur(f.est) }) : t('trackedOnly', { a: fmtDur(tracked) }))}</p>` : ''}</div>
-      <div class="field"><label for="edRem">${esc(t('reminder'))}</label><div class="row"><input type="time" id="edRem" class="inp grow" value="${esc(f.rem || '')}" dir="ltr"><button type="button" class="btn sm" id="edRemClr" aria-label="${esc(t('noReminder'))}">${icon('x', 's')}</button></div></div>
+      <div class="field"><label for="edRem">${esc(t('reminder'))}</label><div class="row">${timeButton('edRem', f.rem || '')}<button type="button" class="btn sm" id="edRemClr" aria-label="${esc(t('noReminder'))}"${f.rem ? '' : ' hidden'}>${icon('x', 's')}</button></div></div>
       <div class="field"><span class="lbl" id="lr">${esc(t('repeat'))}</span><div class="seg" role="group" aria-labelledby="lr">${['none', 'daily', 'weekdays', 'weekly', 'monthly'].map(r => `<button type="button" data-rep="${r}" aria-pressed="${f.repeat.freq === r}">${esc(t({ none: 'rNone', daily: 'rDaily', weekdays: 'rWeekdays', weekly: 'rWeekly', monthly: 'rMonthly' }[r]))}</button>`).join('')}</div>
         <div id="repExtra" style="margin-top:8px"></div></div>
       <div class="field"><span class="lbl">${esc(t('checklist'))}</span><ul class="steps" id="edSteps"></ul>
@@ -512,7 +513,8 @@ export async function openEditor(task, { date } = {}) {
   $$('[data-tier]', el).forEach(b => b.onclick = () => { f.tier = +b.dataset.tier; press('[data-tier]', 'tier', f.tier); haptic(5); });
   $$('[data-est]', el).forEach(b => b.onclick = () => { f.est = f.est === +b.dataset.est ? 0 : +b.dataset.est; press('[data-est]', 'est', f.est); $('#edEst', el).value = ''; });
   $('#edEst', el).oninput = e => { f.est = Math.max(0, Math.min(1440, parseInt(e.target.value, 10) || 0)); press('[data-est]', 'est', -1); };
-  $('#edRemClr', el).onclick = () => { $('#edRem', el).value = ''; };
+  bindTimeButton($('#edRem', el), { date: () => f.date, onChange: v => { $('#edRemClr', el).hidden = !v; } });
+  $('#edRemClr', el).onclick = () => { setTimeButton($('#edRem', el), ''); $('#edRemClr', el).hidden = true; };
   $('#edDate', el).onclick = async () => { const d = await pickDate(f.date); if (d) { f.date = d; showDate(); } };
   const repExtra = $('#repExtra', el);
   const drawRep = () => {
@@ -545,7 +547,7 @@ export async function openEditor(task, { date } = {}) {
   const collect = () => {
     f.title = $('#edTitle', el).value.trim();
     f.notes = $('#edNotes', el).value;
-    f.rem = $('#edRem', el).value || '';
+    f.rem = $('#edRem', el).dataset.v || '';
     Object.assign(f, S.tierFields(f.tier));
     f.steps = f.steps.filter(x => x.t.trim());
     return f;
@@ -662,7 +664,8 @@ export async function openRitual(target) {
     } else {
       box.innerHTML = head + `<h2>${esc(t('r4Title'))}</h2><p class="sub">${esc(t('r4Sub'))}</p>
         <div class="field"><label for="rInt">${esc(t('intention'))}</label><textarea id="rInt" class="inp" dir="auto" placeholder="${esc(t('intentionPh'))}">${esc(note.intention || '')}</textarea></div>
-        <div class="field"><label for="rStart">${esc(t('startAt'))}</label><input type="time" id="rStart" class="inp" dir="ltr" value="${esc(note.startAt || '')}"></div>`;
+        <div class="field"><label for="rStart">${esc(t('startAt'))}</label>${timeButton('rStart', note.startAt || '', { label: t('startAt'), none: t('pickTimeOpt'), ic: 'clock' })}</div>`;
+      bindTimeButton($('#rStart', box), { label: t('startAt'), none: t('pickTimeOpt'), clear: t('noTime'), ic: 'clock', inLine: false });
     }
   };
   const persistStep = async () => {
@@ -674,7 +677,7 @@ export async function openRitual(target) {
       moveSet.clear();
     }
     if (step === 3) {
-      note.intention = $('#rInt', box).value.trim(); note.startAt = $('#rStart', box).value || '';
+      note.intention = $('#rInt', box).value.trim(); note.startAt = $('#rStart', box).dataset.v || '';
       await S.saveDayNote(note);
     }
   };

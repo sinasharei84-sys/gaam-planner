@@ -39,6 +39,16 @@ public class Bridge {
     @JavascriptInterface
     public void requestNotif() { a.runOnUiThread(() -> a.requestNotif(true)); }
 
+    /** {notif, canAsk, battery, exact} as JSON: can reminders reach the phone while the app is closed? */
+    @JavascriptInterface
+    public String notifStatus() { return a.notifStatus(); }
+
+    @JavascriptInterface
+    public void fixNotif() { a.runOnUiThread(a::fixNotif); }
+
+    @JavascriptInterface
+    public void fixBattery() { a.runOnUiThread(a::fixBattery); }
+
     @JavascriptInterface
     public void testNotif(String title, String body) {
         a.runOnUiThread(() -> a.requestNotif(false));

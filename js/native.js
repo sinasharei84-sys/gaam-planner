@@ -66,14 +66,18 @@ export function pushWidget(delay = 600) {
 
 // ---------- reminders (system alarms) ----------
 let rTimer = null;
-export function pushReminders(delay = 1500) {
+// Two weeks ahead (up to 120): if the app isn't opened for a while, reminders still ring for 14 days.
+let rPending = false;
+export function pushReminders(delay = 600) {
   if (!A?.setReminders) return;
   clearTimeout(rTimer);
+  rPending = true;
   rTimer = setTimeout(async () => {
+    rPending = false;
     try {
       const now = Date.now(), k0 = today(), out = [];
       const hs = (await S.habits()).filter(h => h.rem);
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 14; i++) {
         const k = addDays(k0, i);
         for (const x of await S.getDay(k)) {
           if (!x.rem || x.done) continue;
@@ -89,7 +93,7 @@ export function pushReminders(delay = 1500) {
         }
       }
       out.sort((a, b) => a.at - b.at);
-      A.setReminders(JSON.stringify(out.slice(0, 60)));
+      A.setReminders(JSON.stringify(out.slice(0, 120)));
     } catch (e) { console.error('reminders', e); }
   }, delay);
 }
@@ -97,13 +101,22 @@ export function pushReminders(delay = 1500) {
 export function setBars(bg, dark) { try { A?.setBars?.(hex(bg, dark ? '#101413' : '#f4f6f5'), !!dark); } catch {} }
 export function saveFile(name, mime, text) { try { A.saveFile(name, mime || 'application/octet-stream', text); return true; } catch { return false; } }
 export function showKeyboard() { try { A?.showKeyboard?.(); } catch {} }
+// {notif, canAsk, battery, exact}: can reminders reach the phone while the app is closed?
+export function notifStatus() { try { return JSON.parse(A?.notifStatus?.() || 'null'); } catch { return null; } }
+// Leaving the app: hand over anything still waiting right away (the app may be closed before the timer runs).
+export function flushNative() {
+  if (!A) return;
+  if (rPending) pushReminders(0);
+  pushWidget(0);
+}
 
 export function startNative() {
   if (!A) return;
   const both = () => { pushWidget(); pushReminders(); };
   S.on('change', both);
   S.on('prefs', () => setTimeout(both, 300));
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { pushWidget(0); } else both(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushNative(); else both(); });
+  addEventListener('pagehide', flushNative);
   let last = today();
   setInterval(() => { const d = today(); if (d !== last) { last = d; both(); } }, 30000);
   both();

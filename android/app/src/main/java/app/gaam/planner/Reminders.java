@@ -47,7 +47,7 @@ final class Reminders {
 
     static void scheduleTest(Context c, String title, String body) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        if (am != null) set(am, System.currentTimeMillis() + 5000, pending(c, "test", title, body));
+        if (am != null) set(am, System.currentTimeMillis() + 10000, pending(c, "test", title, body));
     }
 
     private static void set(AlarmManager am, long at, PendingIntent pi) {
@@ -61,14 +61,23 @@ final class Reminders {
         return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** Heads-up channel with sound and vibration (creating it again is a no-op; the user's own changes are kept). */
+    static void ensureChannel(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel ch = new NotificationChannel(CHANNEL, c.getString(R.string.channel_reminders), NotificationManager.IMPORTANCE_HIGH);
+        ch.enableVibration(true);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(ch);
+    }
+
     static void show(Context c, String id, String title, String body) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, c.getString(R.string.channel_reminders), NotificationManager.IMPORTANCE_HIGH);
-            ch.enableVibration(true);
-            nm.createNotificationChannel(ch);
+            ensureChannel(c);
             b = new Notification.Builder(c, CHANNEL);
         } else {
             b = new Notification.Builder(c);
@@ -83,6 +92,9 @@ final class Reminders {
                 .setStyle(new Notification.BigTextStyle().bigText(body))
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_REMINDER)
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(pi);
         try {
             int color = Store.prefs(c).getInt("accColor", 0xFF0E9488);

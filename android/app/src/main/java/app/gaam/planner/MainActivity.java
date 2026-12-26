@@ -2,6 +2,9 @@ package app.gaam.planner;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -10,6 +13,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
@@ -22,6 +27,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+
+import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -71,6 +78,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(this), "GaamAndroid");
+        Reminders.ensureChannel(this); // so the reminder channel exists (and shows in system settings) from the first run
 
         if (state != null && web.restoreState(state) != null) return;
         web.loadUrl(START);
@@ -102,12 +110,85 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        tellPage(); // back from system settings: the page re-reads notifStatus()
     }
 
     @Override
     protected void onPause() {
+        // Leaving the app: hand any reminder change still waiting in the page to the system right now,
+        // in case the app is closed before the page's short timer would have run.
+        web.evaluateJavascript("window.gaam&&gaam.flushNative&&gaam.flushNative()", null);
         web.onPause();
         super.onPause();
+    }
+
+    void tellPage() { if (web != null) web.evaluateJavascript("dispatchEvent(new Event('gaamnative'))", null); }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_NOTIF) { Reminders.scheduleAll(this); tellPage(); }
+    }
+
+    private boolean notifPermission() {
+        return Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean channelOn() {
+        if (Build.VERSION.SDK_INT < 26) return true;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(Reminders.CHANNEL);
+        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    /** Can the system dialog still be shown? (Android stops showing it after the user says no twice.) */
+    private boolean canAskNotif() {
+        return Build.VERSION.SDK_INT >= 33 && !notifPermission()
+                && (!Store.prefs(this).getBoolean("askedNotif", false) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+    }
+
+    /** What reminders need to reach the phone while the app is closed: {notif, canAsk, battery, exact}. */
+    String notifStatus() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        PowerManager pm = getSystemService(PowerManager.class);
+        AlarmManager am = getSystemService(AlarmManager.class);
+        boolean on = notifPermission() && (nm == null || nm.areNotificationsEnabled()) && channelOn();
+        try {
+            return new JSONObject()
+                    .put("notif", on)
+                    .put("canAsk", canAskNotif())
+                    .put("battery", pm == null || pm.isIgnoringBatteryOptimizations(getPackageName()))
+                    .put("exact", Build.VERSION.SDK_INT < 31 || am == null || am.canScheduleExactAlarms())
+                    .toString();
+        } catch (Exception e) { return "null"; }
+    }
+
+    /** Turn notifications on: the system dialog if Android still allows it, otherwise the app's notification settings. */
+    void fixNotif() {
+        if (canAskNotif()) {
+            Store.prefs(this).edit().putBoolean("askedNotif", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+            return;
+        }
+        Intent i;
+        if (Build.VERSION.SDK_INT >= 26 && notifPermission() && !channelOn())
+            i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID, Reminders.CHANNEL);
+        else if (Build.VERSION.SDK_INT >= 26)
+            i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        else i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+        try { startActivity(i); }
+        catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Ask to be left out of battery optimisation (Samsung and others may otherwise hold back alarms of "sleeping" apps). */
+    @SuppressWarnings("BatteryLife")
+    void fixBattery() {
+        try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+        catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) { }
+        }
     }
 
     @Override

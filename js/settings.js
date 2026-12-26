@@ -5,10 +5,10 @@ import { today, addDays } from './dates.js';
 import { $, $$, esc, icon, sheet, toast, choose, shareOrDownload, haptic, closeAllSheets } from './ui.js';
 import * as Sync from './sync.js';
 import { notifPermission, askNotif, notify, buildIcs } from './reminders.js';
-import { isApp, A } from './native.js';
+import { isApp, A, notifStatus } from './native.js';
 import { idb } from './db.js';
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 const PALETTES = [['lagoon', '#0e9488'], ['indigo', '#4f46e5'], ['ocean', '#1c7ed6'], ['forest', '#2b8a3e'], ['sunset', '#e8590c'], ['rose', '#d6336c'], ['graphite', '#343a40']];
 
 const seg = (name, val, opts) => `<div class="seg" role="group" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(val) === String(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -48,8 +48,10 @@ export function openSettings() {
     <div class="gtitle">${esc(t('reminders'))}</div>
     <div class="group" style="padding:12px 14px">
       <p class="hint" style="margin:0 0 10px">${esc(t(isApp ? 'notifNoteApp' : 'notifNote'))}</p>
-      <div class="setrow"><span id="nStat">${esc(isApp ? t('notifAllow') : t('notifStatus', { s: nLabel() }))}</span><button class="btn sm" data-x="notif">${icon('bell', 's')} ${esc(t('notifOn'))}</button></div>
-      <div class="setrow"><span>${esc(t('testNotif'))}</span><button class="btn sm" data-x="test">${icon('bell', 's')}</button></div>
+      ${isApp ? `<div class="setrow"><span id="nStat"></span><button class="btn sm" data-x="notif" hidden>${icon('bell', 's')} ${esc(t('remNotifFix'))}</button></div>
+      <div class="setrow"><span id="bStat"></span><button class="btn sm" data-x="battery" hidden>${esc(t('remBatteryFix'))}</button></div>`
+      : `<div class="setrow"><span id="nStat">${esc(t('notifStatus', { s: nLabel() }))}</span><button class="btn sm" data-x="notif">${icon('bell', 's')} ${esc(t('notifOn'))}</button></div>`}
+      <div class="setrow"><span>${esc(t('testNotif'))}${isApp ? `<small>${esc(t('testCloseHint'))}</small>` : ''}</span><button class="btn sm" data-x="test" aria-label="${esc(t('testNotif'))}">${icon('bell', 's')}</button></div>
       <div class="setrow"><span>${esc(t('icsExport'))}<small>${esc(t('icsDays'))}</small></span><button class="btn sm pri" data-x="ics" aria-label="${esc(t('icsExport'))}">${icon('calendar', 's')} .ics</button></div>
     </div>
 
@@ -93,10 +95,21 @@ export function openSettings() {
   const ob = new MutationObserver(() => { if (!document.body.contains(el)) { off(); ob.disconnect(); } });
   ob.observe(document.body, { childList: true });
   storageInfo($('#storageLine', el));
+  // Android: live status of what reminders need while the app is closed (updates when you come back from system settings)
+  const remHealth = () => {
+    if (!isApp || !document.body.contains(el)) { removeEventListener('gaamnative', remHealth); document.removeEventListener('visibilitychange', remHealth); return; }
+    const st = notifStatus(); if (!st) return;
+    $('#nStat', el).textContent = t('notifState', { s: t(st.notif ? 'notifIsOn' : 'notifIsOff') });
+    $('[data-x=notif]', el).hidden = st.notif;
+    $('#bStat', el).textContent = t('batteryState', { s: t(st.battery ? 'batteryFree' : 'batteryLimited') });
+    $('[data-x=battery]', el).hidden = st.battery;
+  };
+  if (isApp) { remHealth(); addEventListener('gaamnative', remHealth); document.addEventListener('visibilitychange', remHealth); }
   $('#restoreFile', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreFlow(f); };
   $$('[data-x]', el).forEach(b => b.onclick = async () => {
     const x = b.dataset.x;
-    if (x === 'notif' && isApp) { A.requestNotif?.(); return; }
+    if (x === 'notif' && isApp) { A.fixNotif?.(); return; }
+    if (x === 'battery' && isApp) { localStorage.setItem('gaam.batteryAsked', '1'); A.fixBattery?.(); return; }
     if (x === 'test' && isApp) { A.testNotif?.(t('reminderNow'), t('reminderBody', { t: t('appName') })); toast(t('testSoon')); return; }
     if (x === 'notif') { const r = await askNotif(); $('#nStat', el).textContent = t('notifStatus', { s: nLabel(r) }); }
     if (x === 'test') { const ok = await notify(t('reminderNow'), t('reminderBody', { t: t('appName') }), 'test'); window.gaam.inAppAlert({ title: t('appName'), kind: 'test' }); if (!ok) toast(t('notifStatus', { s: nLabel() })); }

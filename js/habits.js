@@ -3,6 +3,7 @@ import * as S from './store.js';
 import { t, num, fmtTime, dirOf, fmtDate } from './i18n.js';
 import { today, addDays, weekday } from './dates.js';
 import { $, $$, esc, icon, sheet, choose, toast, haptic, chime, xpFly, weekdayOrder } from './ui.js';
+import { timeButton, bindTimeButton } from './timepicker.js';
 
 const COLORS = ['#0e9488', '#4f46e5', '#e8590c', '#2b8a3e', '#d6336c', '#1c7ed6', '#f59f00', '#7950f2'];
 
@@ -79,7 +80,7 @@ export function editHabit(h) {
       <div class="field grow"><label for="hU">${esc(t('unit'))}</label><input id="hU" class="inp" dir="auto" value="${esc(f.unit || '')}" placeholder="${esc(t('unitPh'))}"></div></div>
     <div class="field"><label for="hC">${esc(t('cue'))}</label><input id="hC" class="inp" dir="auto" value="${esc(f.cue || '')}" placeholder="${esc(t('cuePh'))}"></div>
     <div class="field"><span class="lbl">${esc(t('habitDays'))}</span><div class="dows">${weekdayOrder().map(d => `<button type="button" data-d="${d}" aria-pressed="${!f.days.length || f.days.includes(d)}" aria-label="${esc(t('wdLong')[d])}">${esc(t('wd')[d])}</button>`).join('')}</div></div>
-    <div class="field"><label for="hR">${esc(t('reminder'))}</label><input id="hR" type="time" class="inp" dir="ltr" value="${esc(f.rem || '')}"></div>
+    <div class="field"><label for="hR">${esc(t('reminder'))}</label>${timeButton('hR', f.rem || '')}</div>
     <div class="field"><span class="lbl">${esc(t('color'))}</span><div class="swatches">${COLORS.map(c => `<button type="button" class="sw" data-c="${c}" style="background:${c}" aria-label="${esc(t('color'))} ${c}" aria-pressed="${f.color === c}"></button>`).join('')}</div></div>
     ${isNew ? '' : `<div class="actions"><button type="button" class="btn" data-arch>${esc(t(f.archived ? 'unarchive' : 'archive'))}</button><button type="button" class="btn danger" data-del>${icon('trash', 's')} ${esc(t('delete'))}</button></div>`}`,
     foot: `<button class="btn" data-cancel>${esc(t('cancel'))}</button><button class="btn pri" data-save>${esc(t('save'))}</button>` });
@@ -88,11 +89,12 @@ export function editHabit(h) {
   $$('[data-ty]', el).forEach(b => b.onclick = () => { f.type = b.dataset.ty; $$('[data-ty]', el).forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#hCountRow', el).hidden = f.type !== 'count'; });
   $$('[data-d]', el).forEach(b => b.onclick = () => { const d = +b.dataset.d; days = days.includes(d) ? days.filter(x => x !== d) : [...days, d]; if (!days.length) days = [d]; $$('[data-d]', el).forEach(x => x.setAttribute('aria-pressed', String(days.includes(+x.dataset.d)))); });
   $$('[data-c]', el).forEach(b => b.onclick = () => { f.color = b.dataset.c; $$('[data-c]', el).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+  bindTimeButton($('#hR', el));
   $('[data-cancel]', el).onclick = () => s.close();
   $('[data-save]', el).onclick = async () => {
     const name = $('#hN', el).value.trim(); if (!name) return toast(t('titleRequired'), { type: 'err' });
     const doc = { ...(h || { id: S.uid(), created: today(), order: Date.now() }), name, type: f.type, target: Math.max(1, parseInt($('#hT', el).value, 10) || 1), unit: $('#hU', el).value.trim(),
-      cue: $('#hC', el).value.trim(), days: days.length === 7 ? [] : days.sort(), rem: $('#hR', el).value || '', color: f.color };
+      cue: $('#hC', el).value.trim(), days: days.length === 7 ? [] : days.sort(), rem: $('#hR', el).dataset.v || '', color: f.color };
     await S.save('habits', doc); s.close(); toast(t('saved'));
   };
   $('[data-arch]', el)?.addEventListener('click', async () => { h.archived = !h.archived; await S.save('habits', h); s.close(); });

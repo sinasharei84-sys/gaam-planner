@@ -1,9 +1,9 @@
 // Offline-first service worker: the whole app (code, fonts, icons, sync library) is cached on install.
-const VERSION = 'gaam-v1.6.0';
+const VERSION = 'gaam-v1.7.0';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/dates.js', 'js/i18n.js', 'js/store.js', 'js/quickadd.js', 'js/sync.js', 'js/reminders.js',
-  'js/ui.js', 'js/charts.js', 'js/today.js', 'js/calendar.js', 'js/habits.js', 'js/focus.js', 'js/stats.js', 'js/settings.js', 'js/search.js', 'js/native.js', 'js/notes.js',
+  'js/ui.js', 'js/charts.js', 'js/today.js', 'js/calendar.js', 'js/habits.js', 'js/focus.js', 'js/stats.js', 'js/settings.js', 'js/search.js', 'js/native.js', 'js/notes.js', 'js/timepicker.js',
   'fonts/vazirmatn-arabic-wght-normal.woff2', 'fonts/vazirmatn-latin-wght-normal.woff2', 'fonts/vazirmatn-latin-ext-wght-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
