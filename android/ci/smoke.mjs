@@ -374,6 +374,16 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   const nt = await cdp.ev(`return [...document.querySelectorAll('.note b')].map(b => b.textContent).join(' | ')`);
   check('notes: write and list', nt.includes('یادداشت آزمایشی'), nt);
   shot('notes');
+  // delete right from the list: a real finger swipe to the left, then Undo brings it back
+  const nid = await cdp.ev(`return [...document.querySelectorAll('#nList .nrow')].find(r => r.textContent.includes('یادداشت آزمایشی'))?.dataset.row || ''`);
+  const ng = await cdp.ev(`const r = document.querySelector('#nList [data-row="${nid}"] .nin').getBoundingClientRect(); return { x: r.left + r.width * 0.75, y: r.top + r.height / 2, dpr: devicePixelRatio, w: r.width }`);
+  const nwv = findNode(uiDump(), /class="android\.webkit\.WebView"/);
+  const nx = Math.round(ng.x * ng.dpr), ny = Math.round((nwv ? nwv[2] : 0) + ng.y * ng.dpr);
+  sh(`adb shell input swipe ${nx} ${ny} ${Math.round(nx - ng.w * 0.6 * ng.dpr)} ${ny} 350`); await sleep(1400);
+  const noteLeft = async () => cdp.ev(`return (await (await import('./js/store.js')).notes()).some(n => n.id === '${nid}')`);
+  const goneAfterSwipe = !(await noteLeft()), nToast = await cdp.ev(`return document.querySelector('.toast')?.textContent || ''`);
+  await cdp.ev(`document.querySelector('.toast button')?.click()`, true); await sleep(900);
+  check('notes: swipe left deletes, Undo restores', nid && goneAfterSwipe && await noteLeft(), `id=${nid} gone=${goneAfterSwipe} toast=${nToast}`);
 
   const errs = errors;
   check('no JavaScript errors', errs.length === 0, errs.slice(0, 5).join(' || '));

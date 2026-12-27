@@ -220,7 +220,7 @@ const en = {
   notifNoteApp: 'Reminders ring like an alarm — even when Gaam is closed.', notifAllow: 'Allow notifications', testSoon: 'A test reminder will arrive in 10 seconds — you can close the app now.',
   notes: 'Notes', note: 'Note', notePh: 'Write anything…', notesEmpty: 'Ideas, lists, anything on your mind — write it here.',
   notePin: 'Pin to top', noteUnpin: 'Unpin', notePinned: 'Pinned to the top', noteUnpinned: 'Unpinned',
-  noteToTask: 'Add to today\'s tasks', noteToTaskDone: 'Added to today\'s tasks', noteDeleted: 'Note deleted', noteEdited: 'Saved · {t}', noteToTaskShort: 'To tasks',
+  noteToTask: 'Add to today\'s tasks', noteToTaskDone: 'Added to today\'s tasks', noteDeleted: 'Note deleted', notesDeleted: '{n} notes deleted', noteDeleteOne: 'Delete note: {t}', noteSelect: 'Select', noteSelected: '{n} selected', noteSelectAll: 'All', noteSelectNone: 'None', noteDeleteN: 'Delete ({n})', noteDelTip: 'To delete, tap the bin, or swipe a note to the left. Hold a note to choose several.', noteEdited: 'Saved · {t}', noteToTaskShort: 'To tasks',
   ringDone: 'done',
   wNext: 'Next',
 };
@@ -426,7 +426,7 @@ const fa = {
   notifNoteApp: 'یادآورها مثل زنگ ساعت کار می‌کنن — حتی وقتی «گام» بسته‌ست.', notifAllow: 'اجازهٔ اعلان', testSoon: 'یادآور آزمایشی ۱۰ ثانیه دیگه میاد؛ می‌تونی برنامه رو ببندی.',
   notes: 'یادداشت‌ها', note: 'یادداشت', notePh: 'یه چیزی بنویس…', notesEmpty: 'ایده، لیست، هر چی توی ذهنته — اینجا بنویس.',
   notePin: 'سنجاق به بالا', noteUnpin: 'برداشتن سنجاق', notePinned: 'رفت بالای لیست', noteUnpinned: 'سنجاقش برداشته شد',
-  noteToTask: 'بفرست به کارهای امروز', noteToTaskDone: 'به کارهای امروز اضافه شد', noteDeleted: 'یادداشت حذف شد', noteEdited: 'ذخیره شد · {t}', noteToTaskShort: 'به کارها',
+  noteToTask: 'بفرست به کارهای امروز', noteToTaskDone: 'به کارهای امروز اضافه شد', noteDeleted: 'یادداشت حذف شد', notesDeleted: '{n} یادداشت حذف شد', noteDeleteOne: 'حذف یادداشت: {t}', noteSelect: 'انتخاب', noteSelected: '{n} تا انتخاب شده', noteSelectAll: 'همه', noteSelectNone: 'هیچ‌کدوم', noteDeleteN: 'حذف ({n})', noteDelTip: 'برای حذف، سطل رو بزن یا یادداشت رو به چپ بکش. برای انتخاب چندتا، یه یادداشت رو نگه دار.', noteEdited: 'ذخیره شد · {t}', noteToTaskShort: 'به کارها',
   ringDone: 'انجام شده',
   exitAgain: 'برای خروج، یه بار دیگه «بازگشت» رو بزن',
   wNext: 'بعدی',
