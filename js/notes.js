@@ -54,7 +54,7 @@ export function openNotes() {
     <p class="hint ntip" hidden>${icon('info', 's')}<span>${esc(t('noteDelTip'))}</span></p>
     <ul class="list notes" id="nList" aria-live="polite"></ul>
     <div class="nselbar" hidden role="toolbar" aria-label="${esc(t('noteSelect'))}">
-      <span class="ncount" aria-live="polite"></span>
+      <span class="ncount sr" aria-live="polite"></span>
       <button class="btn sm" data-s="all">${esc(t('noteSelectAll'))}</button>
       <button class="btn sm" data-s="cancel">${esc(t('cancel'))}</button>
       <button class="btn sm danger-fill" data-s="del" disabled>${icon('trash', 's')}<span></span></button>
@@ -79,6 +79,7 @@ export function openNotes() {
   const paintBar = () => {
     bar.hidden = !sel;
     form.hidden = !!sel;
+    s.setTitle(sel ? t('noteSelected', { n: num(sel.size) }) : t('notes'));
     if (!sel) return;
     const n = sel.size;
     $('.ncount', bar).textContent = t('noteSelected', { n: num(n) });

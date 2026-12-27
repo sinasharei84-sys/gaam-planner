@@ -619,7 +619,11 @@ textarea.inp.nedit { width: 100%; min-height: 45vh; resize: none; line-height: 1
 .nrow.sel .nck { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
 .nrow.sel .nin { border-color: var(--acc); background: var(--acc-soft); }
 .nselbar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 8px 28px rgba(0,0,0,.14); }
-.nselbar .ncount { flex: 1; min-width: 0; font-weight: 650; font-size: .9em; }
+.nselbar [data-s=del] { margin-inline-start: auto; }
+.nselbar { gap: 6px; padding: 8px 10px 8px 14px; }
+[dir=rtl] .nselbar { padding: 8px 14px 8px 10px; }
+.nselbar .btn { padding-inline: 12px; flex: none; }
+.nselbar .btn .i { margin-inline-end: 2px; }
 .btn.danger-fill { background: var(--p1); color: #fff; border-color: transparent; }
 .btn.danger-fill:disabled { opacity: .45; }
 .nselbtn { min-height: 32px; }
