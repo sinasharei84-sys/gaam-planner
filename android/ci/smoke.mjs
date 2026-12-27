@@ -133,8 +133,10 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   const top = wv ? wv[2] : 0, X = Math.round(geo.x * geo.dpr), Y = Math.round(top + geo.y * geo.dpr), R = Math.round(52 * geo.dpr);
   const m0 = await cdp.ev(`return +document.querySelector('[data-c=m] .wheel').getAttribute('aria-valuenow')`);
   sh(`adb shell input swipe ${X} ${Y + R} ${X} ${Y - 2 * R} 600`); await sleep(1500);
-  const m1 = await cdp.ev(`return +document.querySelector('[data-c=m] .wheel').getAttribute('aria-valuenow')`);
-  check('finger swipe turns the minute wheel', m1 !== m0, `minute ${m0} -> ${m1}`);
+  let m1 = await cdp.ev(`return +document.querySelector('[data-c=m] .wheel').getAttribute('aria-valuenow')`), tries = `minute ${m0} -> ${m1}`;
+  // adb's injected swipe sometimes loses most of its movement on the emulator: once more, slower
+  if (m1 === m0) { sh(`adb shell input swipe ${X} ${Y + R} ${X} ${Y - 2 * R} 1200`); await sleep(1500); m1 = await cdp.ev(`return +document.querySelector('[data-c=m] .wheel').getAttribute('aria-valuenow')`); tries += ` (again, slower: -> ${m1})`; }
+  check('finger swipe turns the minute wheel', m1 !== m0, tries);
   shot('picker-en-light');
   // "Turn on" -> system dialog -> Don't allow (what happens when someone dismisses it) ...
   await cdp.ev(`document.querySelector('.thealth [data-fix=notif]').click()`, true);
