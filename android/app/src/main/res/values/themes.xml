@@ -7,4 +7,10 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorAccent">@color/ic_bg</item>
     </style>
+    <!-- the alarm's ringing screen: colours are set in code from the app's theme -->
+    <style name="AlarmTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/ic_bg</item>
+        <item name="android:windowShowWallpaper">false</item>
+    </style>
 </resources>

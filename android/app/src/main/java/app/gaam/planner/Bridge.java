@@ -63,8 +63,33 @@ public class Bridge {
     @JavascriptInterface
     public void testNotif(String title, String body) {
         a.runOnUiThread(() -> a.requestNotif(false));
-        Reminders.scheduleTest(a, title, body);
+        Reminders.scheduleTest(a, title, body, false);
     }
+
+    /** An alarm reminder in 10 seconds (lock the phone to see it ring on the lock screen). */
+    @JavascriptInterface
+    public void testAlarm(String title, String body) {
+        a.runOnUiThread(() -> a.requestNotif(false));
+        Reminders.scheduleTest(a, title, body, true);
+    }
+
+    /** Test builds only: how long a test alarm rings before it goes quiet by itself. */
+    @JavascriptInterface
+    public void setTestRingMs(long ms) {
+        if ((a.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) Store.prefs(a).edit().putLong("testRingMs", ms).commit();
+    }
+
+    /** Words for the ringing screen and alarm notifications: {lang, h12, reminder, stop, snooze, snoozed, missed}. */
+    @JavascriptInterface
+    public void setAlarmText(String json) { Store.prefs(a).edit().putString("alarmText", json).apply(); }
+
+    /** Android 14+: the switch that lets alarms open on the lock screen. */
+    @JavascriptInterface
+    public void openFsiSettings() { a.runOnUiThread(a::openFsiSettings); }
+
+    /** Alarm volume is at zero: turn it up (and show the system volume panel). */
+    @JavascriptInterface
+    public void raiseAlarmVolume() { a.runOnUiThread(a::raiseAlarmVolume); }
 
     @JavascriptInterface
     public void saveFile(String name, String mime, String content) { a.runOnUiThread(() -> a.saveFile(name, mime, content)); }

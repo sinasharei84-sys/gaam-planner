@@ -1,10 +1,13 @@
 // One way to set a time, like a phone's alarm clock: endless hour and minute wheels you flick up and down.
 // Opens on the time already set, or on the current time. pickTime() resolves to 'HH:MM', '' (no reminder)
 // or null (closed without a change). English uses 12-hour wheels with AM/PM; Persian uses 24 hours.
+// For reminders it also asks how to remind: a notification, or an alarm that rings until it is turned off;
+// it then resolves to { v, alarm } (or null).
 import { esc, icon, sheet, haptic } from './ui.js';
 import { t, num, getLang, fmtTime } from './i18n.js';
 import { today, addDays, dateAt } from './dates.js';
 import { isApp, A, notifStatus } from './native.js';
+import * as S from './store.js';
 
 const ROW = 52;      // px per number (CSS .wheel .wi uses the same height)
 const REACH = 20000; // px of list on each side of the middle: more than several strong flings in a row travel
@@ -81,14 +84,16 @@ function inText(ms) {
   return parts.slice(0, 2).join(fa ? ' و ' : ' ');
 }
 
-// opts: none = text for the 'no time' button, inLine = show 'reminds you in …' under the wheels
-export function pickTime({ value = '', date = null, title = t('reminder'), none = t('noReminder'), inLine = true } = {}) {
+// opts: none = text for the 'no time' button, inLine = show 'reminds you in …' under the wheels,
+// alarm = true/false: also choose notification or alarm (starting on this one)
+export function pickTime({ value = '', date = null, title = t('reminder'), none = t('noReminder'), inLine = true, alarm = null } = {}) {
   return new Promise(res => {
     const h12 = getLang() !== 'fa';
     const now = new Date();
     let [H, M] = /^\d\d?:\d\d$/.test(value || '') ? value.split(':').map(Number) : [now.getHours(), now.getMinutes()];
     const had = !!value;
-    let result = null;
+    const kinds = alarm !== null;
+    let result = null, isAlarm = !!alarm;
     const s = sheet({
       title, label: title,
       body: `<div class="tpick" dir="ltr">
@@ -96,9 +101,13 @@ export function pickTime({ value = '', date = null, title = t('reminder'), none 
           <div class="tcol" data-c="h"></div><div class="tsep" aria-hidden="true">:</div><div class="tcol" data-c="m"></div>${h12 ? '<div class="tcol ap" data-c="ap"></div>' : ''}
         </div>
         ${inLine ? '<p class="tnext" aria-live="polite"></p>' : ''}
+        ${kinds ? `<fieldset class="tkind"><legend class="sr">${esc(t('remKind'))}</legend>
+          <label class="tk"><input type="radio" name="tkind" value="0"${isAlarm ? '' : ' checked'}>${icon('bell', 's')}<span>${esc(t('kindNotif'))}</span></label>
+          <label class="tk"><input type="radio" name="tkind" value="1"${isAlarm ? ' checked' : ''}>${icon('alarm', 's')}<span>${esc(t('kindAlarm'))}</span></label>
+        </fieldset><p class="tkd"></p>` : ''}
         ${inLine ? '<div class="thealth" hidden></div>' : ''}`,
       foot: `${had ? `<button class="btn" data-x="none">${esc(none)}</button>` : ''}<button class="btn pri" data-x="set">${esc(t('timeSet'))}</button>`,
-      onClose: () => { removeEventListener('gaamnative', health); document.removeEventListener('visibilitychange', health); res(result); },
+      onClose: () => { removeEventListener('gaamnative', health); document.removeEventListener('visibilitychange', health); res(result === null || !kinds ? result : { v: result, alarm: !!result && isAlarm }); },
     });
     const el = s.el, col = c => el.querySelector(`[data-c="${c}"]`);
     const hhmm = () => pad2(H) + ':' + pad2(M);
@@ -117,21 +126,37 @@ export function pickTime({ value = '', date = null, title = t('reminder'), none 
     if (h12) wheel(col('ap'), { count: 2, loop: false, index: ap, text: i => (i ? 'PM' : 'AM'), label: 'AM / PM', valueText: i => (i ? 'PM' : 'AM'), onChange: i => { ap = i; H = hw.value + (ap ? 12 : 0); upd(); } });
     upd();
 
+    // notification or alarm, with a line that says what each one does
+    const kd = el.querySelector('.tkd');
+    const showKind = () => {
+      if (!kd) return;
+      kd.textContent = t(isAlarm ? (isApp ? 'kindAlarmD' : 'kindAlarmWebD') : 'kindNotifD');
+      el.querySelectorAll('.tk').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+    };
+    el.querySelector('.tkind')?.addEventListener('change', e => { isAlarm = e.target.value === '1'; haptic(6); showKind(); health(); });
+    showKind();
+
     // Android: say plainly if reminders can't reach the phone while the app is closed, with a one-tap fix
     const box = el.querySelector('.thealth');
+    const FIX = { notif: ['bell', 'remNotifFix'], battery: ['info', 'remBatteryFix'], fsi: ['alarm', 'fsiFix'], avol: ['volume', 'avolFix'] };
     function health() {
       if (!isApp || !box?.isConnected) return;
       const st = notifStatus();
       if (!st) return;
       let msg = '', fix = '';
-      if (!st.notif) { msg = t('remNotifOff'); fix = 'notif'; }
+      if (!st.notif) { msg = t(isAlarm ? 'alarmNotifOff' : 'remNotifOff'); fix = 'notif'; }
+      else if (isAlarm && st.fsi === false) { msg = t('fsiOff'); fix = 'fsi'; }
+      else if (isAlarm && st.avol === 0) { msg = t('avolOff'); fix = 'avol'; }
       else if (!st.battery && !localStorage.getItem('gaam.batteryAsked')) { msg = t('remBattery'); fix = 'battery'; }
       box.hidden = !msg;
-      if (msg) box.innerHTML = `${icon(fix === 'notif' ? 'bell' : 'info', 's')}<span>${esc(msg)}</span><button type="button" class="btn sm" data-fix="${fix}">${esc(t(fix === 'notif' ? 'remNotifFix' : 'remBatteryFix'))}</button>`;
+      if (msg) box.innerHTML = `${icon(FIX[fix][0], 's')}<span>${esc(msg)}</span><button type="button" class="btn sm" data-fix="${fix}">${esc(t(FIX[fix][1]))}</button>`;
     }
     box?.addEventListener('click', e => {
       const b = e.target.closest('[data-fix]'); if (!b) return;
-      if (b.dataset.fix === 'notif') A.fixNotif?.();
+      const f = b.dataset.fix;
+      if (f === 'notif') A.fixNotif?.();
+      else if (f === 'fsi') A.openFsiSettings?.();
+      else if (f === 'avol') { A.raiseAlarmVolume?.(); setTimeout(health, 400); }
       else { localStorage.setItem('gaam.batteryAsked', '1'); A.fixBattery?.(); }
     });
     addEventListener('gaamnative', health);
@@ -148,26 +173,40 @@ export function pickTime({ value = '', date = null, title = t('reminder'), none 
 }
 
 // The button that stands in for a time field in the editors (reminder by default).
-// opts: label (field name), none (text when empty), clear (the picker's 'no time' button), ic (icon), inLine (see pickTime)
+// opts: label (field name), none (text when empty), clear (the picker's 'no time' button), ic (icon), inLine (see pickTime),
+// alarm (true/false): a reminder that can be a notification or an alarm; the button keeps it in data-alarm and shows it.
+// A new reminder starts as the kind chosen last time.
 const O = o => ({ label: t('reminder'), none: t('noReminder'), ic: 'bell', inLine: true, ...o });
 const shown = (v, o) => (v ? fmtTime(v) : o.none);
-export function timeButton(id, v, opts) {
-  const o = O(opts);
-  return `<button type="button" class="inp timebtn${v ? '' : ' empty'}" id="${id}" data-v="${esc(v || '')}" aria-haspopup="dialog" aria-label="${esc(o.label + ': ' + shown(v, o))}">${icon(o.ic, 's')}<bdi dir="${v ? 'ltr' : 'auto'}">${esc(shown(v, o))}</bdi></button>`;
+const said = (v, o, alarm) => o.label + ': ' + shown(v, o) + (v && alarm ? ' · ' + t('kindAlarm') : '');
+const inner = (v, o, alarm) => `${icon(v && alarm ? 'alarm' : o.ic, 's')}<bdi dir="${v ? 'ltr' : 'auto'}">${esc(shown(v, o))}</bdi>${v && alarm ? `<small class="kindtag">${esc(t('kindAlarm'))}</small>` : ''}`;
+export function timeButton(id, v, opts = {}) {
+  const o = O(opts), kinds = 'alarm' in opts, alarm = kinds && !!opts.alarm;
+  return `<button type="button" class="inp timebtn${v ? '' : ' empty'}" id="${id}" data-v="${esc(v || '')}"${kinds ? ` data-alarm="${alarm ? 1 : 0}"` : ''} aria-haspopup="dialog" aria-label="${esc(said(v, o, alarm))}">${inner(v, o, alarm)}</button>`;
 }
-export function setTimeButton(b, v, opts) {
+export function setTimeButton(b, v, opts = {}) {
   const o = O(opts);
+  if ('alarm' in opts) b.dataset.alarm = opts.alarm ? '1' : '0';
+  const alarm = b.dataset.alarm === '1';
   b.dataset.v = v || '';
   b.classList.toggle('empty', !v);
-  b.setAttribute('aria-label', o.label + ': ' + shown(v, o));
-  const bd = b.querySelector('bdi'); bd.textContent = shown(v, o); bd.dir = v ? 'ltr' : 'auto';
+  b.setAttribute('aria-label', said(v, o, alarm));
+  b.innerHTML = inner(v, o, alarm);
 }
+export const isAlarmButton = b => !!b && b.dataset.alarm === '1' && !!b.dataset.v;
 export function bindTimeButton(b, opts = {}) {
-  const o = O(opts);
+  const o = O(opts), kinds = b.dataset.alarm != null;
   b.onclick = async () => {
-    const r = await pickTime({ value: b.dataset.v, date: o.date?.() || null, title: o.label, none: o.clear || o.none, inLine: o.inLine });
+    const start = kinds ? (b.dataset.v ? b.dataset.alarm === '1' : !!S.prefs.remAlarm) : null;
+    const r = await pickTime({ value: b.dataset.v, date: o.date?.() || null, title: o.label, none: o.clear || o.none, inLine: o.inLine, alarm: start });
     if (r === null) return;
-    setTimeButton(b, r, o);
-    o.onChange?.(r);
+    if (kinds) {
+      setTimeButton(b, r.v, { ...o, alarm: r.alarm });
+      if (r.v && r.alarm !== !!S.prefs.remAlarm) S.savePrefs({ remAlarm: r.alarm }); // the next new reminder starts the same way
+      o.onChange?.(r.v, r.alarm);
+    } else {
+      setTimeButton(b, r, o);
+      o.onChange?.(r);
+    }
   };
 }

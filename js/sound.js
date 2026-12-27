@@ -41,6 +41,46 @@ export async function playSound(id = currentSound(), { vibrate: buzz = false } =
   } catch {}
 }
 
+/**
+ * Browser only (the Android app rings alarms itself): an alarm reminder rings on and on while the app is open,
+ * starting soft and getting louder over half a minute, until stop() is called.
+ */
+const PERIOD = { gaam: 2.0, chime: 2.6, drop: 1.25 };
+export function ringAlarm(id = currentSound()) {
+  let stopped = false, src = null, buzzT = 0;
+  if (!SOUNDS.includes(id) || id === 'system') id = 'gaam';
+  const stop = () => {
+    stopped = true;
+    try { src?.stop(); } catch {}
+    clearInterval(buzzT);
+    try { navigator.vibrate?.(0); } catch {}
+  };
+  if (id === 'silent' || S.prefs.haptics) {
+    const buzz = () => { try { navigator.vibrate?.(VIB[id] || VIB.gaam); } catch {} };
+    buzz(); buzzT = setInterval(buzz, 2000);
+  }
+  if (id !== 'silent') (async () => {
+    try {
+      ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+      const buf = await decode(id);
+      if (stopped) return;
+      // the tune with a short rest after it, looped
+      const n = Math.max(buf.length, Math.round((PERIOD[id] || 2) * buf.sampleRate));
+      const loop = ctx.createBuffer(buf.numberOfChannels, n, buf.sampleRate);
+      for (let c = 0; c < buf.numberOfChannels; c++) loop.getChannelData(c).set(buf.getChannelData(c));
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.35, ctx.currentTime);
+      g.gain.linearRampToValueAtTime(1, ctx.currentTime + 30);
+      src = ctx.createBufferSource(); src.buffer = loop; src.loop = true;
+      src.connect(g); g.connect(ctx.destination);
+      try { last?.stop(); } catch {}
+      src.start(); last = src;
+    } catch {}
+  })();
+  return { stop };
+}
+
 /** A reminder is due while the app is open. In the Android app the system notification already rings (and vibrates). */
 export function alertSound() {
   if (isApp && notifStatus()?.notif) return;

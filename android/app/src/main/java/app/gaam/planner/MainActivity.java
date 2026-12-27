@@ -49,6 +49,8 @@ public class MainActivity extends Activity {
     static final int REQ_FILE = 11, REQ_SAVE = 12, REQ_NOTIF = 13;
 
     WebView web;
+    /** On screen now (an alarm then opens its ringing screen straight away). */
+    static volatile boolean visible;
     private ValueCallback<Uri[]> fileCb;
     private String pendingSave;
 
@@ -80,6 +82,7 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new Chrome());
         web.addJavascriptInterface(new Bridge(this), "GaamAndroid");
         Reminders.ensureChannel(this); // so the reminder channel exists (and shows in system settings) from the first run
+        AlarmService.ensureChannel(this);
 
         if (state != null && web.restoreState(state) != null) return;
         web.loadUrl(START);
@@ -110,14 +113,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        visible = true;
         web.onResume();
         tellPage(); // back from system settings: the page re-reads notifStatus()
+        // an alarm is ringing but its screen isn't showing (e.g. notifications are off): show it
+        if (AlarmService.id != null) {
+            try { startActivity(new Intent(this, AlarmActivity.class)); } catch (Exception ignored) { }
+        }
     }
 
     @Override
     protected void onPause() {
         // Leaving the app: hand any reminder change still waiting in the page to the system right now,
         // in case the app is closed before the page's short timer would have run.
+        visible = false;
         web.evaluateJavascript("window.gaam&&gaam.flushNative&&gaam.flushNative()", null);
         web.onPause();
         super.onPause();
@@ -181,6 +190,8 @@ public class MainActivity extends Activity {
                     .put("vol", au == null ? 1 : au.getStreamVolume(AudioManager.STREAM_NOTIFICATION))
                     .put("ringer", ringer == AudioManager.RINGER_MODE_SILENT ? "silent" : ringer == AudioManager.RINGER_MODE_VIBRATE ? "vibrate" : "normal")
                     .put("dnd", nm != null && nm.getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL)
+                    .put("fsi", Build.VERSION.SDK_INT < 34 || nm == null || nm.canUseFullScreenIntent())
+                    .put("avol", au == null ? 1 : au.getStreamVolume(AudioManager.STREAM_ALARM))
                     .toString();
         } catch (Exception e) { return "null"; }
     }
@@ -194,6 +205,29 @@ public class MainActivity extends Activity {
         catch (Exception e) {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
         }
+    }
+
+    /** Android 14+: "full screen notifications" for this app, so alarms open over the lock screen. */
+    void openFsiSettings() {
+        Intent i = Build.VERSION.SDK_INT >= 34
+                ? new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))
+                : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+        try { startActivity(i); }
+        catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+        }
+    }
+
+    void raiseAlarmVolume() {
+        AudioManager au = getSystemService(AudioManager.class);
+        if (au == null) return;
+        try {
+            int max = au.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+            au.setStreamVolume(AudioManager.STREAM_ALARM, Math.max(1, Math.round(max * 0.6f)), AudioManager.FLAG_SHOW_UI);
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_SOUND_SETTINGS)); } catch (Exception ignored) { }
+        }
+        tellPage();
     }
 
     /** Turn notifications on: the system dialog if Android still allows it, otherwise the app's notification settings. */

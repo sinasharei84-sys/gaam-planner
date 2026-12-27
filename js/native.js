@@ -82,14 +82,14 @@ export function pushReminders(delay = 600) {
         for (const x of await S.getDay(k)) {
           if (!x.rem || x.done) continue;
           const at = dateAt(k, x.rem).getTime();
-          if (at > now) out.push({ id: 't' + x.id + k, at, title: x.title, body: t('reminderBody', { t: x.title }) });
+          if (at > now) out.push({ id: 't' + x.id + k, at, title: x.title, body: t('reminderBody', { t: x.title }), alarm: !!x.alarm });
         }
         const logs = await S.logsRange(k, k);
         for (const h of hs) {
           if (!S.habitDue(h, k) || (h.created && k < h.created)) continue;
           if ((logs.find(l => l.habitId === h.id)?.v || 0) >= (h.type === 'count' ? h.target || 1 : 1)) continue;
           const at = dateAt(k, h.rem).getTime();
-          if (at > now) out.push({ id: 'h' + h.id + k, at, title: h.name, body: h.cue || t('reminderBody', { t: h.name }) });
+          if (at > now) out.push({ id: 'h' + h.id + k, at, title: h.name, body: h.cue || t('reminderBody', { t: h.name }), alarm: !!h.alarm });
         }
       }
       out.sort((a, b) => a.at - b.at);
@@ -118,12 +118,21 @@ function pushSound() {
   try { A.setSound?.(s); sentSound = s; } catch {}
 }
 
+// Words for the alarm's ringing screen and notifications, in the app's language and clock style.
+let sentText = '';
+function pushAlarmText() {
+  const fa = getLang() === 'fa';
+  const w = JSON.stringify({ lang: getLang(), h12: !fa, reminder: t('reminderNow'), stop: t('alarmStop'), snooze: t('alarmSnooze', { n: num(10) }), snoozed: t('alarmSnoozed', { t: '{t}' }), missed: t('alarmMissed') });
+  if (w === sentText) return;
+  try { A.setAlarmText?.(w); sentText = w; } catch {}
+}
+
 export function startNative() {
   if (!A) return;
   const both = () => { pushWidget(); pushReminders(); };
-  pushSound();
+  pushSound(); pushAlarmText();
   S.on('change', both);
-  S.on('prefs', () => { pushSound(); setTimeout(both, 300); });
+  S.on('prefs', () => { pushSound(); pushAlarmText(); setTimeout(both, 300); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushNative(); else both(); });
   addEventListener('pagehide', flushNative);
   let last = today();

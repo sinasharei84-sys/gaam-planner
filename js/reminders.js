@@ -5,6 +5,7 @@ import { today, addDays, dateAt, pad, calParts, parseKey, keyOf } from './dates.
 import { getMeta, setMeta } from './db.js';
 import { t } from './i18n.js';
 import { currentSound } from './sound.js';
+import { isApp } from './native.js';
 
 let timer = null;
 let onFire = () => {};
@@ -22,25 +23,31 @@ export async function check() {
   const fired = (await getMeta('fired')) || {};
   const due = [];
   const tasks = await getDay(k);
-  for (const x of tasks) if (x.rem && !x.done) due.push({ key: 't' + x.id + k, title: x.title, at: dateAt(k, x.rem).getTime(), kind: 'task', id: x.id });
+  for (const x of tasks) if (x.rem && !x.done) due.push({ key: 't' + x.id + k, title: x.title, at: dateAt(k, x.rem).getTime(), kind: 'task', id: x.id, alarm: !!x.alarm });
   const logs = new Map((await logsRange(k, k)).map(l => [l.id, l]));
   for (const h of await habits()) {
     if (!h.rem || !habitDue(h, k)) continue;
     const v = logs.get(logId(h.id, k))?.v || 0;
     if (v >= (h.type === 'count' ? h.target || 1 : 1)) continue;
-    due.push({ key: 'h' + h.id + k, title: h.name, at: dateAt(k, h.rem).getTime(), kind: 'habit', id: h.id });
+    due.push({ key: 'h' + h.id + k, title: h.name, at: dateAt(k, h.rem).getTime(), kind: 'habit', id: h.id, alarm: !!h.alarm });
   }
+  // snoozed alarms (in the browser; the Android app keeps its own)
+  const snoozes = (await getMeta('snoozes')) || [];
+  due.push(...snoozes);
   let changed = false;
   for (const d of due) {
     if (fired[d.key]) continue;
     // fire if due now or missed within the last 20 minutes
     if (now >= d.at && now - d.at < 20 * 60e3) {
       fired[d.key] = now; changed = true;
-      onFire(d);
+      // an alarm in the Android app rings on the phone itself, with its own screen
+      if (!(d.alarm && isApp)) onFire(d);
       // while the app is on screen its own alert plays the chosen sound: keep the system notification quiet
-      notify(t('reminderNow'), t('reminderBody', { t: d.title }), d.key, { silent: !document.hidden || currentSound() === 'silent' });
+      notify(t('reminderNow'), t('reminderBody', { t: d.title }), d.key, { silent: !document.hidden || currentSound() === 'silent', sticky: d.alarm });
     }
   }
+  const left = snoozes.filter(z => !fired[z.key]);
+  if (left.length !== snoozes.length) await setMeta('snoozes', left);
   if (changed) {
     // keep the map small
     for (const key of Object.keys(fired)) if (now - fired[key] > 3 * 864e5) delete fired[key];
@@ -56,12 +63,23 @@ export async function askNotif() {
   if (!('Notification' in self)) return 'unsupported';
   try { return await Notification.requestPermission(); } catch { return Notification.permission; }
 }
-export async function notify(title, body, tag, { silent = false } = {}) {
+// Browser only: an alarm rings again in `min` minutes (while the app is open).
+export async function snoozeAlarm(d, min = 10) {
+  const at = Date.now() + min * 60e3;
+  const base = String(d.key || 'alarm').replace(/^z:[^:]*:/, '');
+  const list = ((await getMeta('snoozes')) || []).filter(z => z.at > Date.now() - 20 * 60e3);
+  list.push({ key: 'z:' + at + ':' + base, title: d.title, at, kind: d.kind || 'task', id: d.id, alarm: true });
+  await setMeta('snoozes', list);
+  setTimeout(check, min * 60e3 + 500);
+  return at;
+}
+
+export async function notify(title, body, tag, { silent = false, sticky = false } = {}) {
   if (notifPermission() !== 'granted') return false;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     // a silent notification may not carry a vibration pattern (the browser rejects it)
-    const o = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', dir: 'auto', ...(silent ? { silent: true } : { vibrate: [120, 60, 120] }) };
+    const o = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', dir: 'auto', requireInteraction: sticky, ...(silent ? { silent: true } : { vibrate: [120, 60, 120] }) };
     if (reg) { await reg.showNotification(title, o); return true; }
     new Notification(title, { body, tag, icon: 'icons/icon-192.png', silent });
     return true;

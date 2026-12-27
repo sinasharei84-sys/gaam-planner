@@ -154,6 +154,27 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   await cdp.ev(`document.querySelectorAll('.task .chk')[2]?.click()`, true); await sleep(1800);
   const tasks = await cdp.ev(`return document.querySelectorAll('.task').length`);
   check('quick add creates tasks through the keyboard path', tasks >= 4, `tasks=${tasks}`);
+  // Reorder with a real finger: press and hold the last open task, drag it to the top of the list, let go.
+  {
+    const names = `return [...document.querySelectorAll('[data-list=rest] .task')].filter(t => t.querySelector('.grip')).map(t => t.querySelector('.tt').textContent)`;
+    const before = await cdp.ev(names);
+    await cdp.ev(`document.activeElement?.blur(); document.querySelector('[data-list=rest]')?.scrollIntoView({ block: 'center' })`); await sleep(900);
+    const g = await cdp.ev(`const ts = [...document.querySelectorAll('[data-list=rest] .task')].filter(t => t.querySelector('.grip')); if (ts.length < 2) return null;
+      const a = ts[ts.length - 1].querySelector('.tb').getBoundingClientRect(), b = ts[0].getBoundingClientRect(); return { x: a.left + 40, y: a.top + a.height / 2, y2: b.top + 8, dpr: devicePixelRatio }`);
+    let lifted = false, after = before;
+    if (g) {
+      const wv = findNode(uiDump(), /class="android\.webkit\.WebView"/), top = wv ? wv[2] : 0;
+      const X = Math.round(g.x * g.dpr), Y = Math.round(top + g.y * g.dpr), Y2 = Math.round(top + g.y2 * g.dpr);
+      sh(`adb shell input motionevent DOWN ${X} ${Y}`); await sleep(800);
+      lifted = await cdp.ev(`return !!document.querySelector('.task.dragging')`);
+      for (let i = 1; i <= 6; i++) { sh(`adb shell input motionevent MOVE ${X} ${Math.round(Y + (Y2 - Y) * i / 6)}`); await sleep(30); }
+      sh(`adb shell input motionevent UP ${X} ${Y2}`); await sleep(1600);
+      after = await cdp.ev(names);
+    }
+    const opened = await cdp.ev(`return !!document.querySelector('#edTitle')`);
+    check('reorder with a finger: hold a task, drag it to the top, let go', g && lifted && after[0] === before[before.length - 1] && after.length === before.length && !opened,
+      `lifted=${lifted} ${JSON.stringify(before)} -> ${JSON.stringify(after)} editor=${opened}`);
+  }
   shot('app-en-light');
 
   sh(`adb shell am start -W -n ${PKG}/.WidgetPreview`); await sleep(1500);
@@ -238,6 +259,68 @@ const health = cdp => cdp.ev(`const b = document.querySelector('.thealth'); retu
   const chB = channels();
   check('back to Gaam: its channel returns, Chime\'s is removed', (await status(cdp)).sound === 'gaam' && soundOk(channelOf(chB, 'reminders_gaam'), 'gaam') && channelOf(chB, 'reminders_chime').includes('mDeleted=true'), chB.replace(/\s+/g, ' ').slice(0, 200));
   back(); await sleep(700); back(); await sleep(700);
+
+  // ---------- Alarm reminders: ring over the lock screen until turned off or snoozed ----------
+  const stA = await status(cdp);
+  console.log('DIAG alarm status:', JSON.stringify(stA));
+  const chA = sh(`adb shell dumpsys notification | grep -E "mId='alarms'" || true`);
+  check('alarm channel: pops up, silent itself (the alarm plays its own looping sound)', /mImportance=4/.test(chA) && /mSound=null/.test(chA) && !/mDeleted=true/.test(chA), chA.replace(/\s+/g, ' ').slice(0, 220));
+  check('alarms may open on the lock screen (full-screen permission)', stA.fsi === true, 'fsi=' + stA.fsi + ' avol=' + stA.avol);
+  // a task set to ring as an alarm reaches the phone as an alarm clock
+  await cdp.ev(`const S = await import('./js/store.js'); const D = await import('./js/dates.js'); const t = (await S.getDay(D.today())).find(x => x.title.startsWith('Gym')); await S.updateTask(t, { alarm: true });`); await sleep(2500);
+  const prefsXml = (() => { try { return sh(`adb shell run-as ${PKG} cat shared_prefs/gaam.xml`); } catch { return ''; } })();
+  const remJson = (prefsXml.match(/<string name="reminders">([^<]*)<\/string>/) || [])[1] || '';
+  const remList = (() => { try { return JSON.parse(remJson.replace(/&quot;/g, '"').replace(/&amp;/g, '&')); } catch { return []; } })();
+  const gymR = remList.find(r => r.title && r.title.startsWith('Gym'));
+  console.log('DIAG next alarm clock:', sh(`adb shell dumpsys alarm | grep -A3 -i "next alarm clock" | head -6 || true`).replace(/\s+/g, ' '));
+  check('a task set as an alarm is handed to the phone as an alarm', gymR && gymR.alarm === true && remList.some(r => r.alarm === false), JSON.stringify(remList.slice(0, 3)).slice(0, 220));
+  const tapText = async (re, tries = 10) => { for (let i = 0; i < tries; i++) { const n = findNode(uiDump(), re); if (n) { sh(`adb shell input tap ${n[0]} ${n[1]}`); return true; } await sleep(700); } return false; };
+  const alarmPlaying = () => sh(`adb shell dumpsys audio | grep -E "u/pid:${uid}" | grep "USAGE_ALARM" | grep -c "state:started" || true`);
+  const svc = () => sh(`adb shell dumpsys activity services ${PKG}/.AlarmService | grep -c "ServiceRecord" || true`);
+  const alarmNotif = () => sh(`adb shell dumpsys notification --noredact | grep -E "channel=alarms" | head -3 || true`);
+
+  // 1) phone asleep and locked: the test alarm wakes it and rings over the lock screen; Snooze
+  await cdp.ev(`GaamAndroid.setTestRingMs(16000)`);
+  await cdp.ev(`GaamAndroid.testAlarm('ورزش صبح', '')`);
+  sh('adb shell input keyevent KEYCODE_SLEEP'); await sleep(2500);
+  const asleep = sh('adb shell dumpsys power | grep -m1 -oE "mWakefulness=[A-Za-z]+" || true');
+  await sleep(10500);
+  const wake = sh('adb shell dumpsys power | grep -m1 -oE "mWakefulness=[A-Za-z]+" || true');
+  const kg = sh('adb shell dumpsys window | grep -m1 -oE "(mKeyguardShowing|isKeyguardShowing|mShowingLockscreen)=(true|false)" || true');
+  const topA = resumed();
+  check('alarm wakes the phone and shows its ringing screen over the lock screen', /Asleep|Dozing/.test(asleep) && /Awake/.test(wake) && topA.includes('AlarmActivity'), `${asleep} -> ${wake} | ${kg} | ${topA.replace(/\s+/g, ' ').slice(0, 160)}`);
+  const pl = alarmPlaying();
+  check('the alarm sound is playing on the alarm volume', Number(pl) >= 1, 'players=' + pl);
+  const an = alarmNotif();
+  check('alarm notification: alarm category, ongoing, from the ringing service', /channel=alarms/.test(an) && /category=alarm/.test(an) && Number(svc()) >= 1, an.replace(/\s+/g, ' ').slice(0, 240));
+  console.log('DIAG vibration:', sh(`adb shell dumpsys vibrator_manager | grep -m3 -iE "usage=ALARM|ALARM" || true`).replace(/\s+/g, ' ').slice(0, 200));
+  shot('alarm-lock-fa-dark');
+  const snoozed = await tapText(/text="۱۰ دقیقه دیگه"/);
+  await sleep(1800);
+  const prefs2 = (() => { try { return sh(`adb shell run-as ${PKG} cat shared_prefs/gaam.xml`); } catch { return ''; } })();
+  check('snooze: quiet, screen closes, rings again in 10 minutes', snoozed && Number(alarmPlaying()) === 0 && Number(svc()) === 0 && !resumed().includes('AlarmActivity') && /z:testalarm/.test(prefs2) && !alarmNotif(),
+    `tapped=${snoozed} players=${alarmPlaying()} svc=${svc()} snoozeSaved=${/z:testalarm/.test(prefs2)}`);
+
+  // 2) app open: the ringing screen opens right away; Turn off
+  try { sh('adb shell wm dismiss-keyguard'); } catch { }
+  await sleep(800);
+  sh(`adb shell am start -W -n ${PKG}/.MainActivity`); await sleep(1500);
+  await cdp.ev(`GaamAndroid.testAlarm('ورزش صبح', '')`);
+  await sleep(12500);
+  check('app open: the alarm screen opens on top', resumed().includes('AlarmActivity') && Number(alarmPlaying()) >= 1, resumed().replace(/\s+/g, ' ').slice(0, 140));
+  const off = await tapText(/text="خاموش کن"/);
+  await sleep(1500);
+  check('turn off: quiet, screen and notification gone, back in the app', off && Number(alarmPlaying()) === 0 && Number(svc()) === 0 && !alarmNotif() && resumed().includes('MainActivity'), `tapped=${off} players=${alarmPlaying()} top=${resumed().replace(/\s+/g, ' ').slice(0, 100)}`);
+
+  // 3) nobody answers: it goes quiet by itself and leaves a "missed" notification (test builds: 16 s instead of 5 min)
+  await cdp.ev(`GaamAndroid.testAlarm('ورزش صبح', '')`);
+  sh('adb shell input keyevent 3'); await sleep(12000);
+  const ringing3 = Number(alarmPlaying()) >= 1;
+  await sleep(18000);
+  const missed = sh(`adb shell dumpsys notification --noredact | grep -A50 "pkg=${PKG}" | grep -m4 -E "android.title|android.text" || true`);
+  check('unanswered alarm goes quiet and is left as "missed"', ringing3 && Number(alarmPlaying()) === 0 && Number(svc()) === 0 && missed.includes('آلارم بی‌جواب موند'), `rang=${ringing3} ${missed.replace(/\s+/g, ' ').slice(0, 200)}`);
+  sh(`adb shell am start -W -n ${PKG}/.MainActivity`); await sleep(1500);
+
   // Leave with Home and come back the way a person does, then check again.
   sh('adb shell input keyevent 3'); await sleep(1500);
   sh(`adb shell monkey -p ${PKG} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || adb shell am start -n ${PKG}/.MainActivity`); await sleep(2000);

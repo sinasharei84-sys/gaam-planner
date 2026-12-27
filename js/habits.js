@@ -3,7 +3,7 @@ import * as S from './store.js';
 import { t, num, fmtTime, dirOf, fmtDate } from './i18n.js';
 import { today, addDays, weekday } from './dates.js';
 import { $, $$, esc, icon, sheet, choose, toast, haptic, chime, xpFly, weekdayOrder } from './ui.js';
-import { timeButton, bindTimeButton } from './timepicker.js';
+import { timeButton, bindTimeButton, isAlarmButton } from './timepicker.js';
 
 const COLORS = ['#0e9488', '#4f46e5', '#e8590c', '#2b8a3e', '#d6336c', '#1c7ed6', '#f59f00', '#7950f2'];
 
@@ -56,7 +56,7 @@ function card(h, map, days, tk) {
   return `<li class="card hcard" style="--hc:${esc(h.color || 'var(--acc)')}">
     <div class="info" data-edit="${esc(h.id)}" role="button" tabindex="0" aria-label="${esc(t('editHabit') + ': ' + h.name)}">
       <b dir="${dirOf(h.name)}">${esc(h.name)}</b>
-      <small>${[h.cue ? `<span dir="${dirOf(h.cue)}">${esc(h.cue)}</span>` : '', streak ? `🔥 ${esc(t('habitStreak', { n: num(streak) }))}` : '', !due ? esc(t('notScheduled')) : '', h.rem ? esc(fmtTime(h.rem)) : ''].filter(Boolean).join(' · ')}</small>
+      <small>${[h.cue ? `<span dir="${dirOf(h.cue)}">${esc(h.cue)}</span>` : '', streak ? `🔥 ${esc(t('habitStreak', { n: num(streak) }))}` : '', !due ? esc(t('notScheduled')) : '', h.rem ? esc(fmtTime(h.rem) + (h.alarm ? ' · ' + t('kindAlarm') : '')) : ''].filter(Boolean).join(' · ')}</small>
       <div class="hweek">${days.map(k => {
         const lv = map.get(S.logId(h.id, k))?.v || 0;
         const rest = !S.habitDue(h, k);
@@ -80,7 +80,7 @@ export function editHabit(h) {
       <div class="field grow"><label for="hU">${esc(t('unit'))}</label><input id="hU" class="inp" dir="auto" value="${esc(f.unit || '')}" placeholder="${esc(t('unitPh'))}"></div></div>
     <div class="field"><label for="hC">${esc(t('cue'))}</label><input id="hC" class="inp" dir="auto" value="${esc(f.cue || '')}" placeholder="${esc(t('cuePh'))}"></div>
     <div class="field"><span class="lbl">${esc(t('habitDays'))}</span><div class="dows">${weekdayOrder().map(d => `<button type="button" data-d="${d}" aria-pressed="${!f.days.length || f.days.includes(d)}" aria-label="${esc(t('wdLong')[d])}">${esc(t('wd')[d])}</button>`).join('')}</div></div>
-    <div class="field"><label for="hR">${esc(t('reminder'))}</label>${timeButton('hR', f.rem || '')}</div>
+    <div class="field"><label for="hR">${esc(t('reminder'))}</label>${timeButton('hR', f.rem || '', { alarm: !!f.alarm })}</div>
     <div class="field"><span class="lbl">${esc(t('color'))}</span><div class="swatches">${COLORS.map(c => `<button type="button" class="sw" data-c="${c}" style="background:${c}" aria-label="${esc(t('color'))} ${c}" aria-pressed="${f.color === c}"></button>`).join('')}</div></div>
     ${isNew ? '' : `<div class="actions"><button type="button" class="btn" data-arch>${esc(t(f.archived ? 'unarchive' : 'archive'))}</button><button type="button" class="btn danger" data-del>${icon('trash', 's')} ${esc(t('delete'))}</button></div>`}`,
     foot: `<button class="btn" data-cancel>${esc(t('cancel'))}</button><button class="btn pri" data-save>${esc(t('save'))}</button>` });
@@ -94,7 +94,7 @@ export function editHabit(h) {
   $('[data-save]', el).onclick = async () => {
     const name = $('#hN', el).value.trim(); if (!name) return toast(t('titleRequired'), { type: 'err' });
     const doc = { ...(h || { id: S.uid(), created: today(), order: Date.now() }), name, type: f.type, target: Math.max(1, parseInt($('#hT', el).value, 10) || 1), unit: $('#hU', el).value.trim(),
-      cue: $('#hC', el).value.trim(), days: days.length === 7 ? [] : days.sort(), rem: $('#hR', el).dataset.v || '', color: f.color };
+      cue: $('#hC', el).value.trim(), days: days.length === 7 ? [] : days.sort(), rem: $('#hR', el).dataset.v || '', alarm: isAlarmButton($('#hR', el)), color: f.color };
     await S.save('habits', doc); s.close(); toast(t('saved'));
   };
   $('[data-arch]', el)?.addEventListener('click', async () => { h.archived = !h.archived; await S.save('habits', h); s.close(); });

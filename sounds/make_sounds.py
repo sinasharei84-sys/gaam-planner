@@ -5,8 +5,11 @@
 # Rising, consonant and soft-edged: noticeable without the urgency of an alarm. Energy sits at
 # 0.5-4 kHz, where phone speakers and ears are strongest. All three peak below -1 dBFS and are
 # levelled to the same loudness (max momentary -11 LUFS, ITU-R BS.1770).
+# alarm_* are seamless loops of the same tunes for reminders set to ring as an alarm: Android repeats
+# them until the alarm is turned off. Each loop rises gently (a few dB) so the first ring doesn't startle.
 # Run: python3 sounds/make_sounds.py   (needs numpy, scipy and ffmpeg with libvorbis + libmp3lame)
-# Writes rem_*.ogg (Android notification channels, browsers) and rem_*.mp3 (browsers without Ogg).
+# Writes rem_*.ogg (Android notification channels, browsers), rem_*.mp3 (browsers without Ogg) and
+# alarm_*.ogg (Android alarm channels).
 import numpy as np, scipy.signal as sg, subprocess, json, os, tempfile, wave
 SR = 48000
 OUT = os.path.dirname(os.path.abspath(__file__))
@@ -114,6 +117,17 @@ def build():
     y = place(0.8, [(0.00, drop(D6, 0.6, 0.9, rng)), (0.13, drop(G6, 0.6, 1.0, rng))])
     SOUNDS['rem_drop'] = fade_out(room(y, 0.55, 0.30), 100)
 
+# alarm loops: the tune every `period` seconds with a gentle rise; tails wrap around to the start, so the
+# file loops without a seam
+ALARMS = {'alarm_gaam': ('rem_gaam', 2.0, [-4, -2, -0.5, 0]), 'alarm_chime': ('rem_chime', 2.6, [-4, -1.5, 0]),
+          'alarm_drop': ('rem_drop', 1.25, [-5, -3.5, -2, -1, -0.3, 0])}
+def alarm_loop(tune, period, gains_db):
+    n = int(round(period * SR)); L = n * len(gains_db); y = np.zeros(L)
+    for i, g in enumerate(gains_db):
+        idx = (np.arange(len(tune)) + i * n) % L
+        np.add.at(y, idx, tune * 10 ** (g / 20))
+    return y
+
 def write_wav(path, x):
     pcm = np.clip(np.round(x * 32767), -32768, 32767).astype('<i2')
     with wave.open(path, 'wb') as w:
@@ -133,4 +147,12 @@ if __name__ == '__main__':
         subprocess.run(common + ['-c:a', 'libvorbis', '-q:a', '5', os.path.join(OUT, name + '.ogg')], check=True)
         subprocess.run(common + ['-c:a', 'libmp3lame', '-q:a', '3', os.path.join(OUT, name + '.mp3')], check=True)
         report[name] = dict(seconds=round(len(x) / SR, 2), peak_dbfs=round(20 * np.log10(np.abs(x).max()), 2), max_momentary_lufs=round(max_momentary(x), 2))
+        SOUNDS[name] = x
+    for name, (src, period, gains) in ALARMS.items():
+        x = alarm_loop(SOUNDS[src], period, gains)
+        if np.abs(x).max() > 10 ** (-1 / 20): x *= 10 ** (-1 / 20) / np.abs(x).max()
+        wav = os.path.join(tmp, name + '.wav'); write_wav(wav, x)
+        subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', wav, '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact',
+                        '-c:a', 'libvorbis', '-q:a', '5', os.path.join(OUT, name + '.ogg')], check=True)
+        report[name] = dict(seconds=round(len(x) / SR, 2), peak_dbfs=round(20 * np.log10(np.abs(x).max()), 2))
     print(json.dumps(report))

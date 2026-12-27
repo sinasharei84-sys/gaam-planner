@@ -45,26 +45,75 @@ final class Reminders {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         SharedPreferences p = Store.prefs(c);
-        for (String id : p.getStringSet("alarmIds", new HashSet<>())) am.cancel(pending(c, id, null, null));
+        for (String id : p.getStringSet("alarmIds", new HashSet<>())) am.cancel(pending(c, id, null, null, false));
         Set<String> ids = new HashSet<>();
         long now = System.currentTimeMillis();
-        try {
-            JSONArray arr = new JSONArray(p.getString("reminders", "[]"));
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                long at = o.getLong("at");
-                if (at <= now) continue;
-                String id = o.getString("id");
-                set(am, at, pending(c, id, o.optString("title"), o.optString("body")));
-                ids.add(id);
-            }
-        } catch (Exception ignored) { }
+        // the page's upcoming reminders, then snoozed alarms (kept here: the page doesn't know about them)
+        for (String key : new String[]{"reminders", "snoozes"}) {
+            try {
+                JSONArray arr = new JSONArray(p.getString(key, "[]"));
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    long at = o.getLong("at");
+                    if (at <= now) continue;
+                    String id = o.getString("id");
+                    boolean alarm = o.optBoolean("alarm", false);
+                    PendingIntent pi = pending(c, id, o.optString("title"), o.optString("body"), alarm);
+                    if (alarm) setClock(c, am, at, pi); else set(am, at, pi);
+                    ids.add(id);
+                }
+            } catch (Exception ignored) { }
+        }
         p.edit().putStringSet("alarmIds", ids).apply();
     }
 
-    static void scheduleTest(Context c, String title, String body) {
+    static void scheduleTest(Context c, String title, String body, boolean alarm) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        if (am != null) set(am, System.currentTimeMillis() + 10000, pending(c, "test", title, body));
+        if (am == null) return;
+        long at = System.currentTimeMillis() + 10000;
+        if (alarm) setClock(c, am, at, pending(c, "testalarm", title, body, true));
+        else set(am, at, pending(c, "test", title, body, false));
+    }
+
+    /** Snooze: the same alarm again at `at`. Kept in prefs so a reboot or the page's next update doesn't lose it. */
+    static void snooze(Context c, String id, String title, String body, long at) {
+        String zid = id.startsWith("z:") ? id : "z:" + id;
+        SharedPreferences p = Store.prefs(c);
+        JSONArray out = new JSONArray();
+        try {
+            JSONArray arr = new JSONArray(p.getString("snoozes", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                if (!zid.equals(o.optString("id")) && o.optLong("at") > System.currentTimeMillis()) out.put(o);
+            }
+            out.put(new JSONObject().put("id", zid).put("at", at).put("title", title).put("body", body == null ? "" : body).put("alarm", true));
+        } catch (Exception ignored) { }
+        p.edit().putString("snoozes", out.toString()).commit();
+        scheduleAll(c);
+    }
+
+    /** A snoozed alarm has rung: forget it. */
+    static void dropSnooze(Context c, String id) {
+        if (!id.startsWith("z:")) return;
+        SharedPreferences p = Store.prefs(c);
+        JSONArray out = new JSONArray();
+        try {
+            JSONArray arr = new JSONArray(p.getString("snoozes", "[]"));
+            for (int i = 0; i < arr.length(); i++) if (!id.equals(arr.getJSONObject(i).optString("id"))) out.put(arr.getJSONObject(i));
+        } catch (Exception ignored) { }
+        p.edit().putString("snoozes", out.toString()).apply();
+    }
+
+    /**
+     * Alarms ring as an alarm clock does: never put off by battery saving, and shown in the status bar and the
+     * phone's "next alarm". Without permission for exact alarms (Android 12 only), a plain alarm instead.
+     */
+    private static void setClock(Context c, AlarmManager am, long at, PendingIntent pi) {
+        try {
+            Intent show = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent sp = PendingIntent.getActivity(c, 4, show, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, sp), pi);
+        } catch (Exception e) { set(am, at, pi); }
     }
 
     private static void set(AlarmManager am, long at, PendingIntent pi) {
@@ -72,9 +121,9 @@ final class Reminders {
         else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
     }
 
-    static PendingIntent pending(Context c, String id, String title, String body) {
+    static PendingIntent pending(Context c, String id, String title, String body, boolean alarm) {
         Intent i = new Intent(c, ReminderReceiver.class).setAction(ACTION).setData(Uri.parse("gaam://reminder/" + Uri.encode(id)));
-        if (title != null) i.putExtra("title", title).putExtra("body", body);
+        if (title != null) i.putExtra("title", title).putExtra("body", body).putExtra("alarm", alarm);
         return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -176,7 +225,10 @@ final class Reminders {
         } catch (Exception ignored) { }
     }
 
-    static void show(Context c, String id, String title, String body) {
+    static void show(Context c, String id, String title, String body) { show(c, id, title, body, false); }
+
+    /** insistent: an alarm that couldn't ring as one; its sound repeats until the notification is opened. */
+    static void show(Context c, String id, String title, String body, boolean insistent) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         Notification.Builder b;
@@ -209,6 +261,9 @@ final class Reminders {
             int color = Store.prefs(c).getInt("accColor", 0xFF0E9488);
             b.setColor(color);
         } catch (Exception ignored) { }
-        try { nm.notify(id.hashCode(), b.build()); } catch (SecurityException ignored) { }
+        if (insistent) b.setCategory(Notification.CATEGORY_ALARM);
+        Notification n = b.build();
+        if (insistent) n.flags |= Notification.FLAG_INSISTENT;
+        try { nm.notify(id.hashCode(), n); } catch (SecurityException ignored) { }
     }
 }

@@ -4,7 +4,7 @@ import { t, num, fmtDate, fmtTime, fmtDur, fmtDurShort, dayNum, dirOf, getLang, 
 import { today, addDays, weekday, diffDays, calParts } from './dates.js';
 import { $, $$, esc, icon, sheet, choose, pickDate, toast, haptic, chime, confetti, xpFly, weekdayOrder, fitLine } from './ui.js';
 import { parseQuick } from './quickadd.js';
-import { timeButton, setTimeButton, bindTimeButton } from './timepicker.js';
+import { timeButton, setTimeButton, bindTimeButton, isAlarmButton } from './timepicker.js';
 
 export const view = { day: null };
 let root = null;
@@ -100,7 +100,7 @@ export async function renderToday(el, { syncDot }) {
       <button class="iconbtn" data-act="wnext" aria-label="${esc(t('nextDay'))}">${icon(fa ? 'left' : 'right', 's')}</button>
     </div>
 
-    <div class="card hero">
+    <div class="card hero" data-act="stats" role="link" tabindex="0">
       <div class="ring${st.met ? ' met' : ''}" role="img" aria-label="${esc(t('dailyXp') + ': ' + pctTxt(st.pct || 0) + ' — ' + t('ofPts', { a: num(st.xp), b: num(st.possible) }))}">
         <svg viewBox="0 0 96 96"><circle class="bgc" cx="48" cy="48" r="40"/><circle class="fg" cx="48" cy="48" r="40" stroke-dasharray="${P}" stroke-dashoffset="${P * (1 - frac)}"/></svg>
         <div class="lbl"><div><b class="num">${st.possible ? pctTxt(st.pct) : '—'}</b><small>${esc(t('ringDone'))}</small></div></div>
@@ -111,6 +111,7 @@ export async function renderToday(el, { syncDot }) {
         <div class="kpi"><div class="ic fire">${icon('flame', 's')}</div><div><span>${esc(t('streak'))}</span><b class="num">${num(streak.cur)} ${esc(t('days'))}</b></div></div>
       </div>
       <p class="nudge${win ? ' win' : ''}">${icon(win ? 'sparkle' : future ? 'info' : 'target', 's')}<span>${esc(msg)}</span></p>
+      <span class="go" aria-hidden="true">${icon(fa ? 'left' : 'right', 'xs')}</span><span class="sr">${esc(t('openStats'))}</span>
     </div>
 
     ${hTot ? `<div class="sec tight"><h2>${icon('leaf', 's')} ${esc(t('habitsToday'))} <span class="cnt num">${num(hDone)}/${num(hTot)}</span></h2><button class="chipbtn" data-act="habits">${esc(t('allHabits'))}</button></div>
@@ -145,7 +146,7 @@ export async function renderToday(el, { syncDot }) {
 function taskRow(x, tracked, future, showDate = false) {
   const meta = [];
   if (showDate) meta.push(`<span class="late">${icon('calendar', 'xs')}${esc(fmtDate(x.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>`);
-  if (x.rem) meta.push(`<span>${icon('bell', 'xs')}${esc(fmtTime(x.rem))}</span>`);
+  if (x.rem) meta.push(`<span${x.alarm ? ` aria-label="${esc(t('kindAlarm') + ' ' + fmtTime(x.rem))}"` : ''}>${icon(x.alarm ? 'alarm' : 'bell', 'xs')}${esc(fmtTime(x.rem))}</span>`);
   if (x.est || tracked) meta.push(`<span>${icon('hourglass', 'xs')}${tracked ? esc(fmtDurShort(tracked)) + (x.est ? ' / ' : '') : ''}${x.est ? esc(fmtDurShort(x.est)) : ''}</span>`);
   if (x.seriesId) meta.push(`<span>${icon('repeat', 'xs')}</span>`);
   if (x.steps?.length) meta.push(`<span>${icon('check', 'xs')}${num(x.steps.filter(s => s.d).length)}/${num(x.steps.length)}</span>`);
@@ -190,6 +191,7 @@ function bind(el, k, ctx) {
     switch (act) {
       case 'settings': return window.gaam.openSettings();
       case 'habits': return window.gaam.go('habits');
+      case 'stats': return window.gaam.go('stats');
       case 'search': return (await import('./search.js')).openSearch();
       case 'notes': return (await import('./notes.js')).openNotes();
       case 'wprev': view.day = addDays(k, -1); return window.gaam.render();
@@ -211,7 +213,7 @@ function bind(el, k, ctx) {
   };
   for (const x of ctx.overdue) x._from = x.date;
   el.onkeydown = e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tb')) { e.preventDefault(); e.target.click(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tb, .hero')) { e.preventDefault(); e.target.click(); }
     if ((e.key === 'Delete' || e.key === 'Backspace') && e.target.matches('.tb')) {
       const task = ctx.tasks.find(x => x.id === e.target.closest('.task').dataset.id);
       if (task) { e.preventDefault(); removeTask(task); }
@@ -226,8 +228,9 @@ function bind(el, k, ctx) {
       manualReorder(list, li.dataset.id, to, true);
     }
   };
-  $$('.grip', el).forEach(g => g.addEventListener('pointerdown', e => startDrag(e, g, ctx)));
+  $$('.grip', el).forEach(g => g.addEventListener('pointerdown', e => { if (e.button > 0) return; startDrag(e, g.closest('.task'), ctx); }));
   attachSwipe($('section.today', el), ctx);
+  attachHold($('section.today', el), ctx);
   // horizontal swipe on the week strip changes week
   const wk = $('.week', el);
   let sx = null;
@@ -251,6 +254,7 @@ function attachSwipe(el, ctx) {
   });
   el.addEventListener('pointermove', e => {
     if (!s || e.pointerId !== s.id) return;
+    if (dragging) { s = null; return; }
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (!s.on) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }
@@ -311,50 +315,145 @@ async function manualReorder(list, id, to, refocus) {
 }
 
 // ---------- drag to reorder (pointer events: works for touch, pen, mouse) ----------
-function startDrag(e, grip, ctx) {
-  e.preventDefault();
-  const li = grip.closest('.task'); const ul = li.parentElement;
-  const items = [...ul.children];
-  const list = ul.dataset.list === 'mit' ? ctx.top3 : ctx.rest;
-  const rects = items.map(x => x.getBoundingClientRect());
-  const startY = e.clientY;
+// Grab the handle, or press and hold a task. It lifts and follows the finger; the other tasks glide out of its
+// way; on release it glides into the gap, and only then is the new order saved. The redraw that follows puts
+// every task exactly where it already is on screen, so nothing jumps.
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+let dragging = false;
+function startDrag(e, li, ctx) {
+  const ul = li.parentElement;
+  const items = [...ul.children].filter(x => x.classList.contains('task'));
   const from = items.indexOf(li);
-  let to = from;
+  if (from < 0) return;
+  e.preventDefault?.();
+  const list = ul.dataset.list === 'mit' ? ctx.top3 : ctx.rest;
+  const sy0 = scrollY;
+  const rects = items.map(x => { const r = x.getBoundingClientRect(); return { top: r.top + sy0, h: r.height }; });
+  const gap = items.length > 1 ? Math.max(0, rects[1].top - rects[0].top - rects[0].h) : 8;
+  const step = rects[from].h + gap;
+  const minTop = rects[0].top, maxTop = rects[rects.length - 1].top + rects[rects.length - 1].h - rects[from].h;
+  const pid = e.pointerId, y0 = e.clientY, t0 = performance.now();
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let py = e.clientY, to = from, raf = 0, auto = 0, live = true;
+  dragging = true;
+  window.gaam.hold?.(600000); // no redraw under the finger
+  try { li.setPointerCapture(pid); } catch {}
+  ul.classList.add('sorting');
   li.classList.add('dragging');
-  grip.setPointerCapture(e.pointerId);
   haptic(15);
-  const move = ev => {
-    const dy = ev.clientY - startY;
-    li.style.transform = `translateY(${dy}px) scale(1.02)`;
-    const cy = rects[from].top + rects[from].height / 2 + dy;
-    to = from;
+
+  // where the task is, relative to its own place in the list (follows the finger and the page scroll)
+  const offset = () => {
+    let d = py - y0 + (scrollY - sy0);
+    const top = rects[from].top + d;
+    if (top < minTop) d += (minTop - top) * 0.75; // a little give past either end of the list
+    if (top > maxTop) d -= (top - maxTop) * 0.75;
+    return d;
+  };
+  const shift = () => items.forEach((x, i) => {
+    if (x === li) return;
+    let s = 0;
+    if (from < to && i > from && i <= to) s = -step;
+    if (from > to && i < from && i >= to) s = step;
+    x.style.transform = s ? `translate3d(0,${s}px,0)` : '';
+  });
+  const paint = () => {
+    raf = 0;
+    if (!live) return;
+    const d = offset();
+    const lift = still ? 1.02 : 1 + 0.03 * Math.min(1, (performance.now() - t0) / 140); // lifts over 140 ms
+    li.style.transform = `translate3d(0,${d}px,0) scale(${lift.toFixed(4)})`;
+    if (lift < 1.03 && !still) raf = requestAnimationFrame(paint);
+    // the gap opens where the task's middle is
+    const cy = rects[from].top + d + rects[from].h / 2;
+    let k = from;
     for (let i = 0; i < rects.length; i++) {
-      const mid = rects[i].top + rects[i].height / 2;
-      if (i < from && cy < mid) { to = i; break; }
-      if (i > from && cy > mid) to = i;
+      const mid = rects[i].top + rects[i].h / 2;
+      if (i < from && cy < mid) { k = i; break; }
+      if (i > from && cy > mid) k = i;
     }
-    const h = rects[from].height + 8;
-    items.forEach((x, i) => {
-      if (x === li) return;
-      let s = 0;
-      if (from < to && i > from && i <= to) s = -h;
-      if (from > to && i < from && i >= to) s = h;
-      x.style.transform = s ? `translateY(${s}px)` : '';
-    });
-    // auto-scroll near edges
-    if (ev.clientY < 80) scrollBy(0, -8); else if (ev.clientY > innerHeight - 160) scrollBy(0, 8);
+    if (k !== to) { to = k; shift(); haptic(4); }
   };
-  const up = async () => {
-    grip.removeEventListener('pointermove', move);
-    grip.removeEventListener('pointerup', up);
-    grip.removeEventListener('pointercancel', up);
-    items.forEach(x => { x.style.transform = ''; });
-    li.classList.remove('dragging');
-    if (to !== from) { haptic(10); await manualReorder(list, li.dataset.id, to); }
+  // near the top or bottom of the screen the page scrolls by itself, faster the closer the finger is
+  const scroller = () => {
+    if (!live) return;
+    const top = 96, bottom = innerHeight - 170;
+    let v = 0;
+    if (py < top) v = -Math.min(16, (top - py) / 5 + 2);
+    else if (py > bottom) v = Math.min(16, (py - bottom) / 5 + 2);
+    if (v) { const b = scrollY; scrollBy(0, v); if (scrollY !== b && !raf) paint(); }
+    auto = requestAnimationFrame(scroller);
   };
-  grip.addEventListener('pointermove', move);
-  grip.addEventListener('pointerup', up);
-  grip.addEventListener('pointercancel', up);
+  const move = ev => { if (ev.pointerId !== pid) return; py = ev.clientY; if (!raf) raf = requestAnimationFrame(paint); };
+  const noScroll = ev => { if (ev.cancelable) ev.preventDefault(); };
+  const up = async ev => {
+    if (ev.pointerId !== pid || !live) return;
+    live = false;
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    document.removeEventListener('touchmove', noScroll);
+    cancelAnimationFrame(raf); cancelAnimationFrame(auto);
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 120);
+    const dest = ev.type === 'pointercancel' ? from : to;
+    if (dest !== to) { to = dest; shift(); }
+    // glide into the gap between the two tasks it was dropped between
+    const goal = dest > from ? rects[dest].top + rects[dest].h - rects[from].h - rects[from].top : dest < from ? rects[dest].top - rects[from].top : 0;
+    const now = offset(), dist = Math.abs(goal - now);
+    const ms = still ? 0 : Math.round(Math.min(340, 190 + dist * 0.6));
+    li.classList.add('dropping');
+    li.style.transition = ms ? `transform ${ms}ms ${EASE}, box-shadow ${ms}ms ${EASE}` : 'none';
+    li.style.transform = goal ? `translate3d(0,${goal}px,0)` : 'translate3d(0,0,0)';
+    if (ms) await new Promise(r => { const t = setTimeout(r, ms + 80); li.addEventListener('transitionend', ev2 => { if (ev2.propertyName === 'transform') { clearTimeout(t); r(); } }); });
+    dragging = false;
+    if (dest !== from) {
+      haptic(10);
+      window.gaam.hold?.(0);
+      await manualReorder(list, li.dataset.id, dest); // the redraw lands every task where it already is
+    } else {
+      items.forEach(x => { x.style.transform = ''; });
+      li.style.transition = '';
+      li.classList.remove('dragging', 'dropping');
+      setTimeout(() => ul.classList.remove('sorting'), 260);
+      window.gaam.hold?.(0);
+    }
+  };
+  addEventListener('pointermove', move, { passive: true });
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+  document.addEventListener('touchmove', noScroll, { passive: false });
+  auto = requestAnimationFrame(scroller);
+  paint();
+}
+
+// Press and hold a task (anywhere but its buttons) to pick it up, like the handle.
+function attachHold(el, ctx) {
+  let h = null;
+  const clear = () => { if (h) { clearTimeout(h.t); h.li.classList.remove('pressing'); h = null; } };
+  el.addEventListener('pointerdown', e => {
+    clear();
+    if (e.button > 0 || dragging) return;
+    const tin = e.target.closest('.task .tin');
+    if (!tin || e.target.closest('button, .grip, input, a')) return;
+    const li = tin.parentElement;
+    if (!li.querySelector('.grip')) return; // done tasks and the overdue list stay put
+    h = { li, x: e.clientX, y: e.clientY, id: e.pointerId, ev: e };
+    h.t = setTimeout(() => {
+      if (!h || h.li.classList.contains('swiping')) return clear();
+      const { li: l, ev } = h; h = null; l.classList.remove('pressing');
+      startDrag(ev, l, ctx);
+    }, 380);
+    li.classList.add('pressing');
+  });
+  el.addEventListener('pointermove', e => {
+    if (!h || e.pointerId !== h.id) return;
+    if (Math.abs(e.clientX - h.x) > 8 || Math.abs(e.clientY - h.y) > 8) clear();
+    else h.ev = e;
+  }, { passive: true });
+  el.addEventListener('pointerup', clear);
+  el.addEventListener('pointercancel', clear);
+  // a long press must not open the browser's menu or select text
+  el.addEventListener('contextmenu', e => { if (e.target.closest('.task')) e.preventDefault(); });
+  // scrolling can only be held back by a touch listener that was there before the finger came down
+  el.addEventListener('touchmove', e => { if (dragging && e.cancelable) e.preventDefault(); }, { passive: false });
 }
 
 async function toggle(task, li) {
@@ -434,7 +533,7 @@ function mountQuickAdd(k) {
     const date = p.day != null ? addDays(today(), p.day) : qaDay;
     const tags = [];
     if (p.tier) tags.push(`<span class="tag t${p.tier}">${esc(tierName(p.tier))} · <bdi dir="ltr">${esc(t('ptsN', { n: num(S.TIER_PTS[p.tier]) }))}</bdi></span>`);
-    if (p.rem) tags.push(`<span class="tag">${icon('bell', 'xs')} ${esc(fmtTime(p.rem))}</span>`);
+    if (p.rem) tags.push(`<span class="tag">${icon(S.prefs.remAlarm ? 'alarm' : 'bell', 'xs')} ${esc(fmtTime(p.rem))}${S.prefs.remAlarm ? ' · ' + esc(t('kindAlarm')) : ''}</span>`);
     if (p.est) tags.push(`<span class="tag">${icon('hourglass', 'xs')} ${esc(fmtDur(p.est))}</span>`);
     if (p.repeat) tags.push(`<span class="tag">${icon('repeat', 'xs')} ${esc(t({ daily: 'rDaily', weekly: 'rWeekly', monthly: 'rMonthly' }[p.repeat.freq]))}</span>`);
     tags.push(`<span class="tag">${icon('calendar', 'xs')} ${esc(dayTitle(date))}${date !== today() && date !== addDays(today(), 1) ? '' : ''}</span>`);
@@ -457,7 +556,7 @@ function mountQuickAdd(k) {
     input.value = ''; try { sessionStorage.removeItem('qaDraft'); } catch {} pv.hidden = true;
     haptic(10);
     try {
-      await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, est: p.est, mit: p.mit, date, repeat: p.repeat, cal: cal() });
+      await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, alarm: !!S.prefs.remAlarm, est: p.est, mit: p.mit, date, repeat: p.repeat, cal: cal() });
       if (date !== qaDay) toast(t('moved', { d: fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' }) }));
     } catch { input.value = v; }
     input.focus();
@@ -474,7 +573,7 @@ const ESTS = [5, 15, 25, 45, 60, 90, 120];
 export async function openEditor(task, { date } = {}) {
   const isNew = !task;
   const series = task?.seriesId ? (await S.allSeries()).find(s => s.id === task.seriesId) : null;
-  const f = task ? JSON.parse(JSON.stringify(task)) : { title: '', notes: '', date: date || view.day || today(), prio: 0, est: 0, rem: '', mit: false, steps: [] };
+  const f = task ? JSON.parse(JSON.stringify(task)) : { title: '', notes: '', date: date || view.day || today(), prio: 0, est: 0, rem: '', alarm: false, mit: false, steps: [] };
   f.tier = S.tierOf(f);
   f.repeat = series ? { ...series.rule } : { freq: 'none', interval: 1, days: [] };
   const tracked = task ? await S.trackedFor(task.id) : 0;
@@ -491,7 +590,7 @@ export async function openEditor(task, { date } = {}) {
       <div class="field"><span class="lbl" id="le">${esc(t('estimate'))}</span><div class="chips" role="group" aria-labelledby="le">${ESTS.map(m => `<button type="button" data-est="${m}" aria-pressed="${f.est === m}">${esc(fmtDurShort(m))}</button>`).join('')}
         <input type="number" inputmode="numeric" min="0" max="1440" class="inp" id="edEst" style="width:96px;padding:6px 10px" aria-label="${esc(t('estimate') + ' (' + t('minutes') + ')')}" placeholder="${esc(t('custom'))}" value="${f.est && !ESTS.includes(f.est) ? f.est : ''}"></div>
         ${tracked ? `<p class="hint" style="margin:8px 2px 0">${esc(f.est ? t('tracked', { a: fmtDur(tracked), e: fmtDur(f.est) }) : t('trackedOnly', { a: fmtDur(tracked) }))}</p>` : ''}</div>
-      <div class="field"><label for="edRem">${esc(t('reminder'))}</label><div class="row">${timeButton('edRem', f.rem || '')}<button type="button" class="btn sm" id="edRemClr" aria-label="${esc(t('noReminder'))}"${f.rem ? '' : ' hidden'}>${icon('x', 's')}</button></div></div>
+      <div class="field"><label for="edRem">${esc(t('reminder'))}</label><div class="row">${timeButton('edRem', f.rem || '', { alarm: !!f.alarm })}<button type="button" class="btn sm" id="edRemClr" aria-label="${esc(t('noReminder'))}"${f.rem ? '' : ' hidden'}>${icon('x', 's')}</button></div></div>
       <div class="field"><span class="lbl" id="lr">${esc(t('repeat'))}</span><div class="seg" role="group" aria-labelledby="lr">${['none', 'daily', 'weekdays', 'weekly', 'monthly'].map(r => `<button type="button" data-rep="${r}" aria-pressed="${f.repeat.freq === r}">${esc(t({ none: 'rNone', daily: 'rDaily', weekdays: 'rWeekdays', weekly: 'rWeekly', monthly: 'rMonthly' }[r]))}</button>`).join('')}</div>
         <div id="repExtra" style="margin-top:8px"></div></div>
       <div class="field"><span class="lbl">${esc(t('checklist'))}</span><ul class="steps" id="edSteps"></ul>
@@ -514,7 +613,7 @@ export async function openEditor(task, { date } = {}) {
   $$('[data-est]', el).forEach(b => b.onclick = () => { f.est = f.est === +b.dataset.est ? 0 : +b.dataset.est; press('[data-est]', 'est', f.est); $('#edEst', el).value = ''; });
   $('#edEst', el).oninput = e => { f.est = Math.max(0, Math.min(1440, parseInt(e.target.value, 10) || 0)); press('[data-est]', 'est', -1); };
   bindTimeButton($('#edRem', el), { date: () => f.date, onChange: v => { $('#edRemClr', el).hidden = !v; } });
-  $('#edRemClr', el).onclick = () => { setTimeButton($('#edRem', el), ''); $('#edRemClr', el).hidden = true; };
+  $('#edRemClr', el).onclick = () => { setTimeButton($('#edRem', el), '', { alarm: false }); $('#edRemClr', el).hidden = true; };
   $('#edDate', el).onclick = async () => { const d = await pickDate(f.date); if (d) { f.date = d; showDate(); } };
   const repExtra = $('#repExtra', el);
   const drawRep = () => {
@@ -548,6 +647,7 @@ export async function openEditor(task, { date } = {}) {
     f.title = $('#edTitle', el).value.trim();
     f.notes = $('#edNotes', el).value;
     f.rem = $('#edRem', el).dataset.v || '';
+    f.alarm = isAlarmButton($('#edRem', el));
     Object.assign(f, S.tierFields(f.tier));
     f.steps = f.steps.filter(x => x.t.trim());
     return f;
@@ -563,8 +663,8 @@ export async function openEditor(task, { date } = {}) {
       if (isNew) {
         await S.createTask({ ...f, repeat: f.repeat.freq === 'none' ? null : f.repeat, cal: cal() });
       } else if (task.seriesId) {
-        const fields = { title: f.title, notes: f.notes, prio: f.prio, mit: f.mit, est: f.est, rem: f.rem, steps: f.steps, repeat: f.repeat, cal: series?.cal || cal(), date: f.date };
-        const templateChanged = ['title', 'notes', 'prio', 'mit', 'est', 'rem'].some(k => (task[k] || '') !== (f[k] || '')) || JSON.stringify(f.repeat) !== JSON.stringify(series?.rule || {});
+        const fields = { title: f.title, notes: f.notes, prio: f.prio, mit: f.mit, est: f.est, rem: f.rem, alarm: f.alarm, steps: f.steps, repeat: f.repeat, cal: series?.cal || cal(), date: f.date };
+        const templateChanged = ['title', 'notes', 'prio', 'mit', 'est', 'rem', 'alarm'].some(k => (task[k] || '') !== (f[k] || '')) || JSON.stringify(f.repeat) !== JSON.stringify(series?.rule || {});
         let scope = 'one';
         if (templateChanged) {
           scope = await choose({ title: t('seriesQ'), options: [{ label: t('onlyThis'), value: 'one' }, { label: t('thisAndFuture'), value: 'all', cls: 'pri' }] });
@@ -575,7 +675,7 @@ export async function openEditor(task, { date } = {}) {
           const fresh = await S.getTask(task.id);
           if (fresh && !fresh.deleted) await S.updateTask(fresh, { mit: f.mit, steps: f.steps, date: f.date, custom: f.date !== task.date ? true : fresh.custom });
         } else {
-          await S.updateTask(task, { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, mit: f.mit, steps: f.steps, date: f.date, custom: true });
+          await S.updateTask(task, { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, alarm: f.alarm, mit: f.mit, steps: f.steps, date: f.date, custom: true });
         }
       } else {
         if (f.repeat.freq !== 'none') {
@@ -583,7 +683,7 @@ export async function openEditor(task, { date } = {}) {
           await S.deleteTask(task);
           await S.createTask({ ...f, repeat: f.repeat, cal: cal() });
         } else {
-          await S.updateTask(task, { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, mit: f.mit, steps: f.steps, date: f.date });
+          await S.updateTask(task, { title: f.title, notes: f.notes, prio: f.prio, est: f.est, rem: f.rem, alarm: f.alarm, mit: f.mit, steps: f.steps, date: f.date });
         }
       }
       haptic(10);
@@ -647,7 +747,7 @@ export async function openRitual(target) {
       inp.oninput = () => { const p = parseQuick(inp.value); if (!inp.value.trim()) { pv.hidden = true; return; } pv.hidden = false; pv.innerHTML = `<small>${esc(t('willSaveAs'))}</small><span class="pt" dir="${dirOf(p.title)}">${esc(p.title)}</span><div class="tags">${p.tier ? `<span class="tag t${p.tier}">${esc(tierName(p.tier))}</span>` : ''}${p.rem ? `<span class="tag">${esc(fmtTime(p.rem))}</span>` : ''}${p.est ? `<span class="tag">${esc(fmtDur(p.est))}</span>` : ''}</div>`; };
       $('#rAdd', box).onsubmit = async e => {
         e.preventDefault(); const p = parseQuick(inp.value.trim()); if (!p.title) return;
-        await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, est: p.est, mit: false, date: target, repeat: p.repeat, cal: cal() });
+        await S.createTask({ title: p.title, prio: p.prio, rem: p.rem, alarm: !!S.prefs.remAlarm, est: p.est, mit: false, date: target, repeat: p.repeat, cal: cal() });
         haptic(8); await draw(); $('#rIn', box)?.focus();
       };
       setTimeout(() => $('#rIn', box)?.focus(), 50);

@@ -8,4 +8,6 @@
     <string name="channel_reminders">Reminders</string>
     <string name="saved">Saved</string>
     <string name="notif_on">Notifications are on</string>
+    <string name="channel_alarms">Alarm reminders</string>
+    <string name="alarm_ringing">Ringing</string>
 </resources>

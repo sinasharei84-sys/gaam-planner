@@ -9,7 +9,7 @@ import { isApp, A, notifStatus } from './native.js';
 import { currentSound, openSoundPicker } from './sound.js';
 import { idb } from './db.js';
 
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 const PALETTES = [['lagoon', '#0e9488'], ['indigo', '#4f46e5'], ['ocean', '#1c7ed6'], ['forest', '#2b8a3e'], ['sunset', '#e8590c'], ['rose', '#d6336c'], ['graphite', '#343a40']];
 
 const seg = (name, val, opts) => `<div class="seg" role="group" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(val) === String(v)}">${esc(l)}</button>`).join('')}</div>`;
@@ -54,6 +54,7 @@ export function openSettings() {
       : `<div class="setrow"><span id="nStat">${esc(t('notifStatus', { s: nLabel() }))}</span><button class="btn sm" data-x="notif">${icon('bell', 's')} ${esc(t('notifOn'))}</button></div>`}
       <div class="setrow"><span>${esc(t('remSound'))}</span><button class="btn sm" data-x="sound">${icon('volume', 's')} <span id="sndName">${esc(t('snd_' + currentSound()))}</span></button></div>
       <div class="setrow"><span>${esc(t('testNotif'))}${isApp ? `<small>${esc(t('testCloseHint'))}</small>` : ''}</span><button class="btn sm" data-x="test" aria-label="${esc(t('testNotif'))}">${icon('bell', 's')}</button></div>
+      <div class="setrow"><span>${esc(t('testAlarm'))}<small>${esc(t(isApp ? 'kindAlarmD' : 'kindAlarmWebD'))}</small></span><button class="btn sm" data-x="testAlarm" aria-label="${esc(t('testAlarm'))}">${icon('alarm', 's')}</button></div>
       <div class="setrow"><span>${esc(t('icsExport'))}<small>${esc(t('icsDays'))}</small></span><button class="btn sm pri" data-x="ics" aria-label="${esc(t('icsExport'))}">${icon('calendar', 's')} .ics</button></div>
     </div>
 
@@ -113,6 +114,11 @@ export function openSettings() {
     if (x === 'notif' && isApp) { A.fixNotif?.(); return; }
     if (x === 'battery' && isApp) { localStorage.setItem('gaam.batteryAsked', '1'); A.fixBattery?.(); return; }
     if (x === 'sound') { openSoundPicker({ onChange: v => { $('#sndName', el).textContent = t('snd_' + v); } }); return; }
+    if (x === 'testAlarm') {
+      if (isApp) { A.testAlarm?.(t('testAlarm'), ''); toast(t('testAlarmSoon'), { ms: 6000 }); }
+      else { toast(t('testAlarmWebSoon')); setTimeout(() => window.gaam.inAppAlert({ title: t('testAlarm'), key: 'testalarm', alarm: true }), 10000); }
+      return;
+    }
     if (x === 'test' && isApp) { A.testNotif?.(t('reminderNow'), t('reminderBody', { t: t('appName') })); toast(t('testSoon')); return; }
     if (x === 'notif') { const r = await askNotif(); $('#nStat', el).textContent = t('notifStatus', { s: nLabel(r) }); }
     if (x === 'test') { const ok = await notify(t('reminderNow'), t('reminderBody', { t: t('appName') }), 'test'); window.gaam.inAppAlert({ title: t('appName'), kind: 'test' }); if (!ok) toast(t('notifStatus', { s: nLabel() })); }

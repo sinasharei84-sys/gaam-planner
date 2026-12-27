@@ -15,7 +15,7 @@ android {
         minSdk 24
         targetSdk 34
         versionCode runNo
-        versionName "1.8.${runNo}"
+        versionName "1.9.${runNo}"
     }
 
     signingConfigs {
@@ -61,12 +61,13 @@ def copyWeb = tasks.register('copyWeb', Sync) {
     into layout.buildDirectory.dir('generated/web/www')
 }
 // The reminder sounds (repository's sounds/ folder) become res/raw/gaam.ogg, chime.ogg, drop.ogg, so notification
-// channels can play them (the phone's own settings show the file name as the sound's title).
+// channels can play them (the phone's own settings show the file name as the sound's title); alarm_*.ogg stay as they are.
 def copySounds = tasks.register('copySounds', Sync) {
     from(new File(rootProject.projectDir.parentFile, 'sounds')) {
         include 'rem_*.ogg'
         rename 'rem_(.*)', '$1'
     }
+    from(new File(rootProject.projectDir.parentFile, 'sounds')) { include 'alarm_*.ogg' } // looping versions, for alarms
     into layout.buildDirectory.dir('generated/sounds/raw')
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn copyWeb, copySounds }

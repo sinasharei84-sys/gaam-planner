@@ -6,7 +6,7 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().t
 
 export const DEFAULT_PREFS = {
   id: 'prefs', name: '', lang: 'fa', cal: 'auto', digits: true, mode: 'system', palette: 'lagoon', fontSize: 'm',
-  haptics: true, sounds: true, remSound: 'gaam', dayStart: 4, weekStart: 6, goal: 150, sort: 'auto', onboarded: false, u: 1,
+  haptics: true, sounds: true, remSound: 'gaam', remAlarm: false, dayStart: 4, weekStart: 6, goal: 150, sort: 'auto', onboarded: false, u: 1,
 };
 export let prefs = { ...DEFAULT_PREFS };
 export let deviceId = '';
@@ -163,7 +163,7 @@ const instId = (sid, k) => sid + '_' + k.replace(/-/g, '');
 function instanceFrom(s, k) {
   return {
     id: instId(s.id, k), seriesId: s.id, sdate: k, date: k, title: s.title, notes: s.notes || '', prio: s.prio || 0,
-    est: s.est || 0, rem: s.rem || '', mit: !!s.mit, done: false, order: s.order ?? 500,
+    est: s.est || 0, rem: s.rem || '', alarm: !!(s.rem && s.alarm), mit: !!s.mit, done: false, order: s.order ?? 500,
     steps: (s.steps || []).map(x => ({ id: uid(), t: x.t, d: false })),
     u: 1, // generated: any real edit (on any device) always wins over a generated copy
   };
@@ -247,7 +247,7 @@ export async function createTask(fields) {
   }
   const t = {
     id: uid(), title: fields.title.trim(), notes: fields.notes || '', date: k, prio: fields.prio || 0, est: fields.est || 0,
-    rem: fields.rem || '', mit: !!fields.mit, done: false, order: maxOrder + 10, steps: fields.steps || [], created: Date.now(),
+    rem: fields.rem || '', alarm: !!(fields.rem && fields.alarm), mit: !!fields.mit, done: false, order: maxOrder + 10, steps: fields.steps || [], created: Date.now(),
   };
   await save('tasks', t);
   return t;
@@ -304,7 +304,7 @@ export async function moveMany(pairs) {
 export async function copyTask(t, k) {
   const day = await getDay(k);
   const c = {
-    id: uid(), title: t.title, notes: t.notes || '', date: k, prio: t.prio, est: t.est, rem: t.rem, mit: false, done: false,
+    id: uid(), title: t.title, notes: t.notes || '', date: k, prio: t.prio, est: t.est, rem: t.rem, alarm: !!(t.rem && t.alarm), mit: false, done: false,
     order: day.reduce((m, x) => Math.max(m, x.order ?? 0), 0) + 10, steps: (t.steps || []).map(s => ({ ...s, id: uid(), d: false })),
     created: Date.now(),
   };
@@ -327,7 +327,7 @@ export async function reorder(dayList, movedId, toIndex) {
 // ---------- series CRUD ----------
 export async function createSeries(f, emitIt = true) {
   const s = {
-    id: uid(), title: f.title.trim(), notes: f.notes || '', prio: f.prio || 0, mit: !!f.mit, est: f.est || 0, rem: f.rem || '',
+    id: uid(), title: f.title.trim(), notes: f.notes || '', prio: f.prio || 0, mit: !!f.mit, est: f.est || 0, rem: f.rem || '', alarm: !!(f.rem && f.alarm),
     steps: (f.steps || []).map(x => ({ t: x.t })), rule: f.repeat, start: f.start || today(), end: f.end || null,
     cal: f.cal || 'gregory', order: 500,
   };
@@ -342,7 +342,7 @@ export async function editSeriesFrom(inst, fields) {
   if (!s) return updateTask(inst, fields);
   const k = inst.date;
   const ruleChanged = fields.repeat && JSON.stringify(fields.repeat) !== JSON.stringify(s.rule);
-  const base = { title: fields.title, notes: fields.notes, prio: fields.prio, mit: !!fields.mit, est: fields.est, rem: fields.rem, steps: (fields.steps || []).map(x => ({ t: x.t })) };
+  const base = { title: fields.title, notes: fields.notes, prio: fields.prio, mit: !!fields.mit, est: fields.est, rem: fields.rem, alarm: !!(fields.rem && fields.alarm), steps: (fields.steps || []).map(x => ({ t: x.t })) };
   const future = (await idb.range('tasks', 'date', k, '9999')).filter(t => t.seriesId === s.id && !t.deleted && !t.done);
   if (!ruleChanged && k > s.start) {
     // keep series history, just change template + upcoming non-customised copies

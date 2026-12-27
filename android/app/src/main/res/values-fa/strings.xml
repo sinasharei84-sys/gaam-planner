@@ -8,4 +8,6 @@
     <string name="channel_reminders">یادآورها</string>
     <string name="saved">ذخیره شد</string>
     <string name="notif_on">اعلان‌ها روشنه</string>
+    <string name="channel_alarms">یادآورهای آلارمی</string>
+    <string name="alarm_ringing">داره زنگ می‌زنه</string>
 </resources>

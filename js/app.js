@@ -1,6 +1,6 @@
 // App shell: boot, theme, routing, live refresh, save-error banner, reminders, service worker.
 import * as S from './store.js';
-import { setLang, setDigits, setCalendar, t, getLang, num } from './i18n.js';
+import { setLang, setDigits, setCalendar, t, getLang, num, fmtTime } from './i18n.js';
 import { setDayStart, today } from './dates.js';
 import { $, $$, esc, icon, toast, haptic, closeAllSheets, closeTopSheet, setRootBack, sheetCount } from './ui.js';
 import { renderToday, unmountQuickAdd, view as todayView, openRitual } from './today.js';
@@ -10,8 +10,8 @@ import { renderFocus, tick, paintClock, loadTimer, isRunning, setPendingTask } f
 import { renderStats } from './stats.js';
 import { openSettings, openSync, onboarding, syncLabel } from './settings.js';
 import * as Sync from './sync.js';
-import { startReminders } from './reminders.js';
-import { alertSound } from './sound.js';
+import { startReminders, snoozeAlarm } from './reminders.js';
+import { alertSound, ringAlarm } from './sound.js';
 import { isApp, startNative, setBars, showKeyboard, flushNative } from './native.js';
 
 const app = $('#app');
@@ -102,9 +102,10 @@ function go(r, opts = {}) {
 
 // debounce renders caused by data changes (local or live from another device/tab)
 let rt = null;
-let holdUntil = 0;
-const soon = () => { clearTimeout(rt); rt = setTimeout(render, Math.max(60, holdUntil - Date.now())); };
-const hold = ms => { holdUntil = Date.now() + ms; };
+let holdUntil = 0, waiting = false;
+const soon = () => { waiting = true; clearTimeout(rt); rt = setTimeout(() => { waiting = false; render(); }, Math.max(60, holdUntil - Date.now())); };
+// hold(ms): let an animation finish before the screen is redrawn (hold(0) lets a waiting redraw through now)
+const hold = ms => { holdUntil = Date.now() + ms; if (waiting) soon(); };
 
 // save failures must never be silent
 let bannerOn = false;
@@ -118,8 +119,12 @@ function saveErrorBanner(msg) {
   toast(msg, { type: 'err', ms: 8000 });
 }
 
+let ringing = null; // the browser's ringing alarm
 function inAppAlert(d) {
+  if (d.alarm && isApp) return; // the phone rings alarms itself, with its own screen (also over the lock screen)
   $$('.alertpop').forEach(x => x.remove());
+  ringing?.stop(); ringing = null;
+  if (d.alarm) return alarmAlert(d);
   const el = document.createElement('div');
   el.className = 'alertpop'; el.setAttribute('role', 'alert');
   el.innerHTML = `<div class="ic">${icon('bell')}</div><span><small>${esc(t('reminderNow'))}</small><b dir="auto">${esc(d.title)}</b></span><button class="iconbtn" aria-label="${esc(t('close'))}">${icon('x', 's')}</button>`;
@@ -127,6 +132,26 @@ function inAppAlert(d) {
   alertSound(); // the chosen reminder sound (in the Android app the system notification already rings)
   el.querySelector('button').onclick = () => el.remove();
   setTimeout(() => el.remove(), 30000);
+}
+
+// An alarm while the app is open in the browser: rings until it is turned off or snoozed (quiet after 5 minutes).
+function alarmAlert(d) {
+  const el = document.createElement('div');
+  el.className = 'alertpop alarm'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', t('kindAlarm') + ': ' + d.title);
+  const now = new Date(), hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  el.innerHTML = `<div class="ic">${icon('alarm')}</div><span><small>${esc(t('reminderNow'))} · <bdi dir="ltr">${esc(fmtTime(hm))}</bdi></small><b dir="auto">${esc(d.title)}</b></span>
+    <div class="acts"><button class="btn" data-a="snooze">${esc(t('alarmSnooze', { n: num(10) }))}</button><button class="btn pri" data-a="stop">${esc(t('alarmStop'))}</button></div>`;
+  document.body.appendChild(el);
+  const r = ringing = ringAlarm();
+  const done = () => { clearTimeout(quiet); r.stop(); if (ringing === r) ringing = null; el.remove(); };
+  const quiet = setTimeout(done, 5 * 60e3);
+  el.querySelector('[data-a="stop"]').onclick = done;
+  el.querySelector('[data-a="snooze"]').onclick = async () => {
+    done();
+    const at = new Date(await snoozeAlarm(d, 10));
+    toast(t('alarmSnoozed', { t: fmtTime(String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0')) }));
+  };
+  el.querySelector('[data-a="stop"]').focus({ preventScroll: true });
 }
 
 async function boot() {
